@@ -324,7 +324,7 @@ export function Decoy() {
         Your decoy <Em>answers sonar like a real base</Em>. It baits enemy torpedoes away from your fleet.
       </Caption>
       <div style={{ position: "absolute", left: 130, top: 760, opacity: ramp(f, 30), transform: `translateY(${(1 - ramp(f, 30)) * 16}px)` }}>
-        <Inset title="The bot">
+        <Inset title="Your opponent">
           <span>Pings B5 and hears a signal…</span>
           <span style={{ color: C.dim }}>…then fires at A5.</span>
         </Inset>
@@ -411,7 +411,7 @@ export function Victory() {
   const f = useCurrentFrame();
   const BASES = [22, 3, 31];
   const DECOY = 17;
-  const GHOST = 13; // a bot base started here, then dove to 31
+  const GHOST = 13; // an enemy base started here, then dove to 31 (a human opponent; the bot never dives)
   const last = 18;
   const revealAt = 92;
   const look = (c: number): Look => {
@@ -437,7 +437,7 @@ export function Victory() {
         </Inset>
       </div>
       <Stage>
-        <Board side="enemy" title="Bot waters" subtitle={f >= revealAt ? "Revealed" : "Hidden by FHE"} look={look}>
+        <Board side="enemy" title="Enemy waters" subtitle={f >= revealAt ? "Revealed" : "Hidden by FHE"} look={look}>
           {f >= last + 18 && f < revealAt && (
             <g transform={`translate(${LABEL + GRID / 2} ${LABEL + GRID / 2}) scale(${0.7 + 0.3 * win})`} opacity={Math.min(1, win) * (1 - ramp(f, revealAt - 10, 10))}>
               <rect x="-250" y="-62" width="500" height="124" rx="8" fill={C.zama} />

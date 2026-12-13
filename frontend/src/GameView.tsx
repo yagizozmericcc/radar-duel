@@ -14,6 +14,7 @@ import {
   IconHourglass,
   IconLog,
   IconPlay,
+  IconShield,
   IconShip,
   IconSonar,
   IconSwords,
@@ -68,9 +69,9 @@ const TURN_TIMEOUT = 300;
 const GAP = 2.4;
 
 type OtherSeat = { address: string; label: string; onSwitch: () => void };
-type Props = { contract: Contract; signer: Signer; account: string; otherSeat?: OtherSeat; id: bigint; onExit: () => void };
+type Props = { contract: Contract; signer: Signer; account: string; otherSeat?: OtherSeat; id: bigint; onExit: () => void; onAudit?: () => void };
 
-export function GameView({ contract, signer, account, otherSeat, id, onExit }: Props) {
+export function GameView({ contract, signer, account, otherSeat, id, onExit, onAudit }: Props) {
   const { game, me, secrets, log, reveal, notice, setNotice, refresh } = useGame(contract, signer, account, id);
   const [mode, setMode] = useState<Mode>("torpedo");
   const [diveFrom, setDiveFrom] = useState<number | null>(null);
@@ -336,6 +337,8 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit }: P
       const verb = ["Sending", "Confirming onchain", phase.kind === "torpedo" ? "Zama KMS revealing the result" : "Decrypting"][phase.step];
       return { text: `${PHASE_TITLE[phase.kind]}${cell} · ${verb}`, tone: "pending", busy: true };
     }
+    if (game.pending.active && game.pending.cellHidden)
+      return { text: `${enemyName}'s torpedo is in the water · aim encrypted, Zama KMS is revealing where it lands`, tone: "pending" };
     if (game.pending.active) return { text: `${enemyName}'s torpedo is in the water · Zama KMS is decrypting the result`, tone: "pending" };
     return myTurn ? { text: "Your turn", tone: "go" } : { text: `${enemyName}'s turn`, tone: "wait" };
   })();
@@ -577,6 +580,11 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit }: P
                 <button className="btn btn-ghost" onClick={() => setShowResult(false)}>
                   <IconEye size={16} /> Inspect boards
                 </button>
+                {onAudit && (
+                  <button className="btn btn-ghost" onClick={onAudit}>
+                    <IconShield size={16} /> Verify fair play
+                  </button>
+                )}
                 <button className="btn btn-primary" onClick={onExit}>
                   Back to lobby
                 </button>
@@ -591,6 +599,11 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit }: P
               <button className="btn btn-ghost btn-sm" onClick={() => setShowResult(true)}>
                 Report
               </button>
+              {onAudit && (
+                <button className="btn btn-ghost btn-sm" onClick={onAudit}>
+                  <IconShield size={14} /> Proof
+                </button>
+              )}
               <button className="btn btn-primary btn-sm" onClick={onExit}>
                 Back to lobby
               </button>

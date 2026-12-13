@@ -31,7 +31,17 @@ export type GameState = {
   round: number;
   lastActionAt: number;
   startBlock: number;
-  pending: { active: boolean; attacker: number; cell: number; hit: string; decoyHit: string; fleetDestroyed: string };
+  pending: {
+    active: boolean;
+    attacker: number;
+    /** SECRET_CELL (255) while a bot torpedo's target is still encrypted */
+    cell: number;
+    hit: string;
+    decoyHit: string;
+    fleetDestroyed: string;
+    cellHidden: boolean;
+    secretCell: string;
+  };
   players: [PlayerState, PlayerState];
   scans: [Scan[], Scan[]];
 };
@@ -150,6 +160,8 @@ export function useGame(contract: Contract, signer: Signer, account: string, id:
         hit: g.pending.hit,
         decoyHit: g.pending.decoyHit,
         fleetDestroyed: g.pending.fleetDestroyed,
+        cellHidden: g.pending.cellHidden,
+        secretCell: g.pending.secretCell,
       },
       players: [toPlayer(p0), toPlayer(p1)],
       scans: [toScans(s0), toScans(s1)],
@@ -259,7 +271,10 @@ export function useGame(contract: Contract, signer: Signer, account: string, id:
       try {
         let res: Awaited<ReturnType<typeof publicDecrypt>>;
         try {
-          res = await publicDecrypt([p.hit, p.decoyHit, p.fleetDestroyed]);
+          const handles = [p.hit, p.decoyHit, p.fleetDestroyed];
+          // Bot torpedoes aim with encrypted randomness: the target cell is decrypted with the result.
+          if (p.cellHidden) handles.push(p.secretCell);
+          res = await publicDecrypt(handles);
         } catch (e) {
           // Same propagation delay as above: the strike result becomes decryptable a few seconds
           // after the torpedo lands. Retry on the next poll; report only if it keeps failing.

@@ -1,9 +1,10 @@
 import { JsonRpcSigner } from "ethers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CONTRACT_ADDRESS, connectWallet, encryptCells, errorMessage, gameContract, getFhe } from "./chain";
+import { AuditPage } from "./AuditPage";
 import { GameView } from "./GameView";
 import { Notice } from "./Notice";
-import { IconBolt, IconBot, IconClose, IconLink, IconLock, IconPlay, IconSwords, IconTrophy } from "./icons";
+import { IconBolt, IconBot, IconClose, IconLink, IconLock, IconPlay, IconShield, IconSwords, IconTrophy } from "./icons";
 import { GlyphDive, GlyphEnergy, GlyphSetup, GlyphSonar, GlyphTorpedo, GlyphVictory } from "./RuleGlyphs";
 import { LogoMark, Wordmark } from "./Logo";
 import { Placement } from "./Placement";
@@ -14,13 +15,23 @@ import { CameraRig, OceanGlows, Stage, scene } from "./three/Stage";
 import { STATUS } from "./useGame";
 import { TOPBAR_H, useViewport } from "./useViewport";
 
-type Screen = { name: "lobby" } | { name: "place"; vsBot: boolean; joinId?: bigint } | { name: "game"; id: bigint };
+type Screen =
+  | { name: "lobby" }
+  | { name: "place"; vsBot: boolean; joinId?: bigint }
+  | { name: "game"; id: bigint }
+  | { name: "audit"; id: bigint };
 
 type GameSummary = { id: bigint; status: number; vsBot: boolean; winner: number; me: number; myTurn: boolean };
 
-const urlGame = () => {
-  const g = new URLSearchParams(location.search).get("game");
+const urlId = (key: "game" | "audit") => {
+  const g = new URLSearchParams(location.search).get(key);
   return g && /^\d+$/.test(g) ? BigInt(g) : null;
+};
+const urlGame = () => urlId("game");
+/** ?audit=ID opens the Proof of fair play page. It needs no wallet. */
+const initialScreen = (): Screen => {
+  const id = urlId("audit");
+  return id !== null ? { name: "audit", id } : { name: "lobby" };
 };
 
 export default function App() {
@@ -38,7 +49,7 @@ export default function App() {
   const account = mode === "session" ? (session?.address ?? "") : owner;
   const contract = useMemo(() => (signer ? gameContract(signer) : null), [signer]);
   const needsFunds = mode === "session" && balance !== null && balance < MIN_BALANCE;
-  const [screen, setScreen] = useState<Screen>({ name: "lobby" });
+  const [screen, setScreen] = useState<Screen>(initialScreen);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [games, setGames] = useState<GameSummary[]>([]);
@@ -117,7 +128,7 @@ export default function App() {
 
   const go = useCallback((s: Screen) => {
     setScreen(s);
-    const url = s.name === "game" ? `?game=${s.id}` : location.pathname;
+    const url = s.name === "game" ? `?game=${s.id}` : s.name === "audit" ? `?audit=${s.id}` : location.pathname;
     history.replaceState(null, "", url);
     window.scrollTo({ top: 0 });
   }, []);
@@ -190,14 +201,15 @@ export default function App() {
     }
   };
 
-  const kind = !owner ? "intro" : screen.name === "game" && contract && signer ? "game" : screen.name === "place" ? "place" : "lobby";
+  const kind =
+    screen.name === "audit" ? "audit" : !owner ? "intro" : screen.name === "game" && contract && signer ? "game" : screen.name === "place" ? "place" : "lobby";
 
   return (
     <>
       <Stage />
       <div className={`app screen-${kind}`}>
         <header className="topbar">
-          <button className="brand" onClick={() => account && go({ name: "lobby" })}>
+          <button className="brand" onClick={() => go({ name: "lobby" })}>
             <LogoMark />
             <Wordmark />
           </button>
@@ -277,7 +289,7 @@ export default function App() {
                     </span>
                     <span className="mode-body">
                       <b>Play vs Bot</b>
-                      <span>The bot's fleet is placed with onchain FHE randomness. Nobody, not even the deployer, knows where it is.</span>
+                      <span>Its fleet and its aim come from onchain FHE randomness. Nobody, not even the deployer, knows where it hides or where it shoots next.</span>
                     </span>
                     <span className="mode-go">→</span>
                   </button>
@@ -332,7 +344,8 @@ export default function App() {
                               ? { t: "Victory", c: "win" }
                               : { t: "Defeat", c: "loss" };
                     return (
-                      <button key={g.id.toString()} className="game-row" onClick={() => go({ name: "game", id: g.id })}>
+                      <div key={g.id.toString()} className="game-row-wrap">
+                      <button className="game-row" onClick={() => go({ name: "game", id: g.id })}>
                         <span className="game-row-id">#{g.id.toString()}</span>
                         <span className="game-row-kind">
                           {g.vsBot ? <IconBot size={16} /> : <IconSwords size={16} />}
@@ -343,6 +356,12 @@ export default function App() {
                           {tag.t}
                         </span>
                       </button>
+                      {g.status === STATUS.Finished && (
+                        <button className="game-row-proof" title="Proof of fair play" onClick={() => go({ name: "audit", id: g.id })}>
+                          <IconShield size={15} /> Proof
+                        </button>
+                      )}
+                      </div>
                     );
                   })}
                 </div>
@@ -361,7 +380,25 @@ export default function App() {
           />
         )}
         {kind === "game" && screen.name === "game" && contract && signer && (
-          <GameView key={screen.id.toString()} contract={contract} signer={signer} account={account} otherSeat={otherSeat || undefined} id={screen.id} onExit={() => go({ name: "lobby" })} />
+          <GameView
+            key={screen.id.toString()}
+            contract={contract}
+            signer={signer}
+            account={account}
+            otherSeat={otherSeat || undefined}
+            id={screen.id}
+            onExit={() => go({ name: "lobby" })}
+            onAudit={() => go({ name: "audit", id: screen.id })}
+          />
+        )}
+        {kind === "audit" && screen.name === "audit" && (
+          <AuditPage
+            key={screen.id.toString()}
+            id={screen.id}
+            onBack={() => go({ name: "lobby" })}
+            onOpen={contract ? () => go({ name: "game", id: screen.id }) : undefined}
+            onAudit={(id) => go({ name: "audit", id })}
+          />
         )}
       </div>
     </>

@@ -43,7 +43,9 @@ describe("RadarDuel", function () {
   /** Mirrors the frontend: public-decrypt the pending strike and finalize it onchain. */
   async function resolve(id: bigint) {
     const p = (await game.getGame(id)).pending;
-    const res = await fhevm.publicDecrypt([p.hit, p.decoyHit, p.fleetDestroyed]);
+    const handles = [p.hit, p.decoyHit, p.fleetDestroyed];
+    if (p.cellHidden) handles.push(p.secretCell);
+    const res = await fhevm.publicDecrypt(handles);
     const tx = await game.resolveStrike(id, res.abiEncodedClearValues, res.decryptionProof);
     const receipt = await tx.wait();
     const ev = receipt!.logs
@@ -55,7 +57,12 @@ describe("RadarDuel", function () {
         }
       })
       .find((e) => e?.name === "StrikeResolved")!;
-    return { hit: ev.args.hit as boolean, decoyHit: ev.args.decoyHit as boolean, destroyed: ev.args.fleetDestroyed as boolean };
+    return {
+      cell: Number(ev.args.cell),
+      hit: ev.args.hit as boolean,
+      decoyHit: ev.args.decoyHit as boolean,
+      destroyed: ev.args.fleetDestroyed as boolean,
+    };
   }
 
   async function lastScan(id: bigint, idx: number, signer: HardhatEthersSigner) {
@@ -105,7 +112,7 @@ describe("RadarDuel", function () {
     // Alice has 1 + 2 = 3 energy now
     await (await game.connect(alice).torpedo(id, cell(0, 0))).wait();
     const r = await resolve(id);
-    expect(r).to.deep.eq({ hit: false, decoyHit: true, destroyed: false });
+    expect(r).to.deep.eq({ cell: cell(0, 0), hit: false, decoyHit: true, destroyed: false });
     expect((await game.getPlayer(id, 1)).decoyLost).to.eq(true);
     expect((await game.getPlayer(id, 1)).decoyCells).to.eq(1n << BigInt(cell(0, 0)));
   });
@@ -126,7 +133,7 @@ describe("RadarDuel", function () {
       await (await game.connect(s).endTurn(id)).wait();
     }
     await (await game.connect(alice).torpedo(id, 30)).wait();
-    expect(await resolve(id)).to.deep.eq({ hit: true, decoyHit: false, destroyed: true });
+    expect(await resolve(id)).to.deep.eq({ cell: 30, hit: true, decoyHit: false, destroyed: true });
 
     const g = await game.getGame(id);
     expect(g.status).to.eq(3n); // Finished
@@ -182,13 +189,25 @@ describe("RadarDuel", function () {
     const id = await game.gameCount();
 
     let target = 0;
+    const botShots: number[] = [];
     for (let turn = 0; turn < 40; turn++) {
       await (await game.connect(alice).torpedo(id, target++)).wait();
       if ((await resolve(id)).destroyed) break;
       await (await game.connect(alice).endTurn(id)).wait(); // bot fires immediately
-      expect((await game.getGame(id)).pending.active).to.eq(true);
-      if ((await resolve(id)).destroyed) break;
+      const pending = (await game.getGame(id)).pending;
+      expect(pending.active).to.eq(true);
+      // the bot's target stays encrypted until the strike is resolved
+      expect(pending.cellHidden).to.eq(true);
+      expect(pending.cell).to.eq(255n);
+      const shot = await resolve(id);
+      expect(shot.cell).to.be.lt(36);
+      expect(botShots).to.not.include(shot.cell); // never fires twice at the same cell
+      botShots.push(shot.cell);
+      const struck = (await game.getPlayer(id, 0)).struck;
+      expect(popcount(struck)).to.eq(botShots.length);
+      if (shot.destroyed || (await game.getGame(id)).status !== 2n) break; // sunk, or turn limit reached
     }
+    expect(botShots.length).to.be.gt(0);
 
     const g = await game.getGame(id);
     expect(g.status).to.eq(3n);
@@ -197,13 +216,37 @@ describe("RadarDuel", function () {
     expect(botInitial >> 36n).to.eq(0n); // all on the grid
   });
 
+  it("the bot's encrypted aim never repeats a cell and covers the board", async function () {
+    // Bases in the bottom-right corner, so the bot keeps shooting for a long time.
+    const a = await fleet(alice, [33, 34, 35], 32);
+    await (await game.connect(alice).createGame(true, a.handles[0], a.handles[1], a.handles[2], a.handles[3], a.inputProof)).wait();
+    const id = await game.gameCount();
+    const shots: number[] = [];
+    let maxHcu = 0;
+    let maxGas = 0;
+    while ((await game.getGame(id)).status === 2n) {
+      const receipt = await (await game.connect(alice).endTurn(id)).wait();
+      maxHcu = Math.max(maxHcu, Number(fhevm.computeTransactionHCU(receipt!).globalHCU));
+      maxGas = Math.max(maxGas, Number(receipt!.gasUsed));
+      if ((await game.getGame(id)).status !== 2n) break; // turn limit reached
+      const shot = await resolve(id);
+      expect(shots).to.not.include(shot.cell);
+      expect(shot.cell).to.be.within(0, 35);
+      shots.push(shot.cell);
+    }
+    expect(shots.length).to.be.gte(3);
+    expect(popcount((await game.getPlayer(id, 0)).struck)).to.eq(shots.length);
+    console.log(`      bot fired ${shots.length} distinct shots, max endTurn HCU ${maxHcu}, gas ${maxGas}`);
+    expect(maxHcu).to.be.lt(20_000_000);
+  });
+
   it("stays within the per-transaction HCU limits of the Zama coprocessor", async function () {
     const MAX_HCU = 20_000_000;
     const MAX_DEPTH = 5_000_000;
     const check = (name: string, receipt: unknown) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const info = fhevm.computeTransactionHCU(receipt as any);
-      console.log(`      ${name.padEnd(18)} HCU ${String(info.globalHCU).padStart(9)}  depth ${info.maxHCUDepth}`);
+      console.log(`      ${name.padEnd(18)} HCU ${String(info.globalHCU).padStart(9)}  depth ${String(info.maxHCUDepth).padStart(8)}  gas ${(receipt as { gasUsed: bigint }).gasUsed}`);
       expect(info.globalHCU).to.be.lt(MAX_HCU);
       expect(info.maxHCUDepth).to.be.lt(MAX_DEPTH);
     };

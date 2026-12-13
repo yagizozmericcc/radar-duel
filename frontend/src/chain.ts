@@ -1,4 +1,4 @@
-import { BrowserProvider, Contract, JsonRpcSigner, Provider, Signer, TransactionRequest, hexlify, parseUnits } from "ethers";
+import { BrowserProvider, Contract, ContractRunner, JsonRpcSigner, Provider, Signer, TransactionRequest, hexlify, parseUnits } from "ethers";
 import abi from "./abi.json";
 import deployment from "./deployment.json";
 
@@ -14,8 +14,11 @@ declare global {
 export const CONTRACT_ADDRESS: string = (import.meta.env.VITE_CONTRACT_ADDRESS as string) || deployment.address;
 export const DEPLOY_BLOCK: number = deployment.blockNumber || 0;
 export const SEPOLIA_CHAIN_ID = 11155111n;
+export const EXPLORER = "https://sepolia.etherscan.io";
 export const SEPOLIA_RPC_URL: string = (import.meta.env.VITE_SEPOLIA_RPC_URL as string) || "https://ethereum-sepolia-rpc.publicnode.com";
 export const ZERO_HANDLE = "0x" + "0".repeat(64);
+/** `pending.cell` of a bot torpedo whose target is still encrypted */
+export const SECRET_CELL = 255;
 
 // -------------------------------------------------------------------------------------------------
 // Transaction speed & reliability
@@ -77,8 +80,9 @@ export async function connectWallet(): Promise<JsonRpcSigner> {
   return new FastBrowserSigner(provider, address);
 }
 
-export function gameContract(signer: Signer) {
-  return new Contract(CONTRACT_ADDRESS, abi, signer);
+/** Works with a signer (to play) or a bare provider (read-only, e.g. the fair-play audit). */
+export function gameContract(runner: ContractRunner) {
+  return new Contract(CONTRACT_ADDRESS, abi, runner);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -97,7 +101,8 @@ export function getFhe() {
         tfheParams: "/relayer-sdk/tfhe_bg.wasm",
         kmsParams: "/relayer-sdk/kms_lib_bg.wasm",
       });
-      return window.relayerSDK.createInstance({ ...window.relayerSDK.SepoliaConfig, network: window.ethereum });
+      // Without a browser wallet (e.g. someone auditing a finished game) public RPC is enough.
+      return window.relayerSDK.createInstance({ ...window.relayerSDK.SepoliaConfig, network: window.ethereum ?? SEPOLIA_RPC_URL });
     })().catch((e) => {
       instancePromise = null;
       throw e;

@@ -77,8 +77,11 @@ task("radar:smoke", "Plays a few turns against the onchain bot via the Zama rela
       }
       for (let i = 0; ; i++) {
         try {
-          const res = await fhevm.publicDecrypt([p.hit, p.decoyHit, p.fleetDestroyed]);
-          console.log(`  ${attacker === 0n ? "player" : "bot"} torpedo at cell ${p.cell}: KMS says`, Object.values(res.clearValues));
+          const handles = [p.hit, p.decoyHit, p.fleetDestroyed];
+          if (p.cellHidden) handles.push(p.secretCell); // bot shots: the target cell is encrypted too
+          const res = await fhevm.publicDecrypt(handles);
+          const where = p.cellHidden ? "encrypted cell" : `cell ${p.cell}`;
+          console.log(`  ${attacker === 0n ? "player" : "bot"} torpedo at ${where}: KMS says`, Object.values(res.clearValues));
           await send("resolveStrike", (o) => game.resolveStrike(id, res.abiEncodedClearValues, res.decryptionProof, o));
           return;
         } catch (e) {
@@ -111,7 +114,8 @@ task("radar:smoke", "Plays a few turns against the onchain bot via the Zama rela
         await send(`torpedo(cell ${turn * 5})`, (o) => game.torpedo(id, turn * 5, o));
         await resolve(0n);
       }
-      await send("endTurn (bot fires back)", (o) => game.endTurn(id, o));
+      // the bot aims with FHE randomness inside endTurn: ~2M gas early, up to ~4.5M late in the game
+      await send("endTurn (bot fires back)", (o) => game.endTurn(id, o), 6_000_000);
       await resolve(1n);
     }
 

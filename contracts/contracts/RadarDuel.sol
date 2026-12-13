@@ -36,6 +36,8 @@ contract RadarDuel is ZamaEthereumConfig {
 
     uint8 public constant NO_WINNER = 255;
     uint8 public constant DRAW = 2;
+    /// @notice `PendingStrike.cell` / `TorpedoFired.cell` value for a bot torpedo whose target is still encrypted.
+    uint8 public constant SECRET_CELL = 255;
 
     enum Status {
         None,
@@ -66,6 +68,9 @@ contract RadarDuel is ZamaEthereumConfig {
         ebool hit;
         ebool decoyHit;
         ebool fleetDestroyed;
+        // Bot shots: the target cell is drawn with encrypted randomness and only revealed on resolution.
+        bool cellHidden;
+        euint8 secretCell;
     }
 
     struct Game {
@@ -241,23 +246,34 @@ contract RadarDuel is ZamaEthereumConfig {
 
     /// @notice Finalizes a pending torpedo strike with the KMS-signed public decryption.
     ///         Anyone can call it (the frontend does it automatically).
-    /// @param cleartexts abi.encode(bool hit, bool decoyHit, bool fleetDestroyed)
+    /// @param cleartexts abi.encode(bool hit, bool decoyHit, bool fleetDestroyed), plus `uint8 cell` when the
+    ///        strike's cell is hidden (bot torpedoes)
     function resolveStrike(uint256 gameId, bytes calldata cleartexts, bytes calldata decryptionProof) external {
         Game storage g = _games[gameId];
         PendingStrike memory s = g.pending;
         if (!s.active) revert NoStrikePending();
 
-        bytes32[] memory handles = new bytes32[](3);
+        bytes32[] memory handles = new bytes32[](s.cellHidden ? 4 : 3);
         handles[0] = FHE.toBytes32(s.hit);
         handles[1] = FHE.toBytes32(s.decoyHit);
         handles[2] = FHE.toBytes32(s.fleetDestroyed);
+        if (s.cellHidden) handles[3] = FHE.toBytes32(s.secretCell);
         FHE.checkSignatures(handles, cleartexts, decryptionProof);
 
-        (bool hit, bool decoyHit, bool destroyed) = abi.decode(cleartexts, (bool, bool, bool));
+        bool hit;
+        bool decoyHit;
+        bool destroyed;
+        uint8 cell = s.cell;
+        if (s.cellHidden) {
+            (hit, decoyHit, destroyed, cell) = abi.decode(cleartexts, (bool, bool, bool, uint8));
+        } else {
+            (hit, decoyHit, destroyed) = abi.decode(cleartexts, (bool, bool, bool));
+        }
         delete g.pending;
 
         Player storage target = _players[gameId][1 - s.attacker];
-        uint64 bit = uint64(1) << s.cell;
+        uint64 bit = uint64(1) << cell;
+        if (s.cellHidden) target.struck |= bit;
         if (hit) {
             target.basesLost += 1;
             target.hitCells |= bit;
@@ -266,7 +282,7 @@ contract RadarDuel is ZamaEthereumConfig {
             target.decoyLost = true;
             target.decoyCells |= bit;
         }
-        emit StrikeResolved(gameId, s.attacker, s.cell, hit, decoyHit, destroyed);
+        emit StrikeResolved(gameId, s.attacker, cell, hit, decoyHit, destroyed);
 
         g.lastActionAt = uint64(block.timestamp);
         if (destroyed) {
@@ -338,16 +354,17 @@ contract RadarDuel is ZamaEthereumConfig {
     }
 
     /// @dev Three distinct random cells for the bot, plus a random decoy. Nobody can see them.
+    ///      Draws are 16-bit before the modulo, so the bias towards low cells is below 0.06%.
     function _placeBotFleet(Player storage p) private {
-        euint8 c0 = FHE.rem(FHE.randEuint8(), CELLS);
-        euint8 c1 = FHE.rem(FHE.add(c0, FHE.add(FHE.rem(FHE.randEuint8(), CELLS - 1), 1)), CELLS);
-        euint8 c2 = FHE.rem(FHE.add(c0, FHE.add(FHE.rem(FHE.randEuint8(), CELLS - 1), 1)), CELLS);
+        euint8 c0 = _randBelow(CELLS);
+        euint8 c1 = FHE.rem(FHE.add(c0, FHE.add(_randBelow(CELLS - 1), 1)), CELLS);
+        euint8 c2 = FHE.rem(FHE.add(c0, FHE.add(_randBelow(CELLS - 1), 1)), CELLS);
         // c2 != c0 by construction. Nudge it past c1 (and then past c0) if needed.
         c2 = FHE.select(FHE.eq(c2, c1), FHE.rem(FHE.add(c2, 1), CELLS), c2);
         c2 = FHE.select(FHE.eq(c2, c0), FHE.rem(FHE.add(c2, 1), CELLS), c2);
 
         euint64 bases = FHE.or(FHE.or(_bit(c0), _bit(c1)), _bit(c2));
-        euint64 decoy = _bit(FHE.rem(FHE.randEuint8(), CELLS));
+        euint64 decoy = _bit(_randBelow(CELLS));
         _setFleet(p, BOT, bases, decoy);
     }
 
@@ -368,6 +385,11 @@ contract RadarDuel is ZamaEthereumConfig {
 
     function _bit(euint8 index) private returns (euint64) {
         return FHE.shl(FHE.asEuint64(1), index);
+    }
+
+    /// @dev Encrypted uniform-ish random value in [0, n), n <= 255.
+    function _randBelow(uint8 n) private returns (euint8) {
+        return FHE.asEuint8(FHE.rem(FHE.randEuint16(), uint16(n)));
     }
 
     function _start(uint256 gameId) private {
@@ -422,7 +444,9 @@ contract RadarDuel is ZamaEthereumConfig {
             cell: cell,
             hit: hit,
             decoyHit: decoyHit,
-            fleetDestroyed: destroyed
+            fleetDestroyed: destroyed,
+            cellHidden: false,
+            secretCell: euint8.wrap(0)
         });
         emit TorpedoFired(gameId, attacker, cell);
     }
@@ -446,20 +470,81 @@ contract RadarDuel is ZamaEthereumConfig {
         emit TurnStarted(gameId, g.turn, g.round);
 
         if (g.vsBot && g.turn == 1) {
-            _fire(gameId, 1, _botTarget(gameId));
+            _botFire(gameId);
         }
     }
 
-    /// @dev The bot only uses public information: it fires at a pseudo-random cell it has not struck yet.
-    function _botTarget(uint256 gameId) private view returns (uint8) {
-        uint64 struck = _players[gameId][0].struck;
-        uint256 seed = uint256(keccak256(abi.encodePacked(block.prevrandao, block.timestamp, gameId, struck)));
-        uint8 start = uint8(seed % CELLS);
-        for (uint8 i = 0; i < CELLS; i++) {
-            uint8 cell = (start + i) % CELLS;
-            if (struck & (uint64(1) << cell) == 0) return cell;
+    /// @dev The bot fires at a cell it has not struck yet, chosen with FHE randomness: nobody (player,
+    ///      validator, or the bot's own transaction sender) can predict or steer the target before the
+    ///      torpedo is in the water. The cell is revealed with the strike result and checked against the
+    ///      KMS signature in `resolveStrike`.
+    function _botFire(uint256 gameId) private {
+        Player storage target = _players[gameId][0];
+        euint8 cell = _randomUnstruck(target.struck);
+
+        euint64 bit = _bit(cell);
+        ebool hit = FHE.ne(FHE.and(target.bases, bit), uint64(0));
+        ebool decoyHit = FHE.ne(FHE.and(target.decoy, bit), uint64(0));
+        euint64 keep = FHE.not(bit);
+        target.bases = FHE.and(target.bases, keep);
+        target.decoy = FHE.and(target.decoy, keep);
+        ebool destroyed = FHE.eq(target.bases, uint64(0));
+
+        FHE.allowThis(target.bases);
+        FHE.allowThis(target.decoy);
+        FHE.allow(target.bases, target.addr);
+        FHE.allow(target.decoy, target.addr);
+
+        FHE.makePubliclyDecryptable(hit);
+        FHE.makePubliclyDecryptable(decoyHit);
+        FHE.makePubliclyDecryptable(destroyed);
+        FHE.makePubliclyDecryptable(cell);
+
+        _games[gameId].pending = PendingStrike({
+            active: true,
+            attacker: 1,
+            cell: SECRET_CELL,
+            hit: hit,
+            decoyHit: decoyHit,
+            fleetDestroyed: destroyed,
+            cellHidden: true,
+            secretCell: cell
+        });
+        emit TorpedoFired(gameId, 1, SECRET_CELL);
+    }
+
+    /// @dev Encrypted, uniformly random cell among those not in `struck` (any cell if all are struck).
+    ///      With the open cells o_0 < o_1 < ... and the struck cells s_0 < s_1 < ..., the r-th open cell is
+    ///      o_r = r + #{j : k_j <= r} where k_j = s_j - j is the number of open cells below s_j.
+    ///      That costs one encrypted comparison per struck cell, instead of one per open cell.
+    function _randomUnstruck(uint64 struck) private returns (euint8) {
+        uint8 n = CELLS;
+        for (uint8 c = 0; c < CELLS; c++) {
+            if (struck & (uint64(1) << c) != 0) n--;
         }
-        return start; // every cell already struck: bases may have dived back into them
+        if (n == 0) return _randBelow(CELLS); // bases may have dived back into struck cells
+
+        euint8 r = _randBelow(n);
+        euint8[] memory terms = new euint8[](CELLS);
+        uint8 count;
+        uint8 always; // struck cells below the first open cell always shift the pick
+        uint8 j;
+        for (uint8 c = 0; c < CELLS; c++) {
+            if (struck & (uint64(1) << c) == 0) continue;
+            uint8 k = c - j;
+            j++;
+            if (k == 0) always++;
+            else if (k < n) terms[count++] = FHE.asEuint8(FHE.ge(r, k));
+            // k == n: struck cells after the last open cell never shift the pick
+        }
+        // balanced sum keeps the dependency depth logarithmic
+        for (uint8 width = count; width > 1; width = (width + 1) / 2) {
+            uint8 half = width / 2;
+            for (uint8 i = 0; i < half; i++) terms[i] = FHE.add(terms[2 * i], terms[2 * i + 1]);
+            if (width % 2 == 1) terms[half] = terms[width - 1];
+        }
+        euint8 cell = count == 0 ? r : FHE.add(r, terms[0]);
+        return always == 0 ? cell : FHE.add(cell, always);
     }
 
     function _finish(uint256 gameId, uint8 winner) private {

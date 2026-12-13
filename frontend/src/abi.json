@@ -456,6 +456,19 @@
   },
   {
     "inputs": [],
+    "name": "SECRET_CELL",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "SIZE",
     "outputs": [
       {
@@ -745,6 +758,16 @@
               {
                 "internalType": "ebool",
                 "name": "fleetDestroyed",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bool",
+                "name": "cellHidden",
+                "type": "bool"
+              },
+              {
+                "internalType": "euint8",
+                "name": "secretCell",
                 "type": "bytes32"
               }
             ],

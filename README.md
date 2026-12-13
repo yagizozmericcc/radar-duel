@@ -9,7 +9,8 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 | **Play** | https://radar-duel.yeo-studio.workers.dev |
 | **Video (3 min)** | _TODO: video URL_ |
 | **Network** | Ethereum Sepolia |
-| **Contract** | `RadarDuel` at [`0x7Cb9110a2c54E56ef41F780448047030AEF4c9aF`](https://sepolia.etherscan.io/address/0x7Cb9110a2c54E56ef41F780448047030AEF4c9aF) |
+| **Contract** | `RadarDuel` at [`0xBAbd53156F1F7Aa38495F10354703f9501dcf31F`](https://sepolia.etherscan.io/address/0xBAbd53156F1F7Aa38495F10354703f9501dcf31F) |
+| **Proof of fair play** | `https://radar-duel.yeo-studio.workers.dev/?audit=<game id>` re-checks any game in the browser, no wallet needed |
 | **Modes** | vs an onchain bot (one wallet is enough), or a 1v1 duel with a friend through an invite link |
 
 ---
@@ -20,7 +21,7 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 2. Load the **game wallet** with one confirmation (0.03 ETH is the default). After that, moves sign instantly with no wallet pop-ups. See [Instant moves](#instant-moves-one-confirmation-then-zero-pop-ups).
 3. Pick **Play vs Bot**, hide 3 bases and 1 decoy (or press *Random*), and deploy.
 4. Ping with **Sonar**, fire **Torpedoes**, **Dive** to escape, then **End turn**. The bot fires back immediately.
-5. When the game ends, press **Inspect boards**. Both fleets are decrypted publicly so you can check every result.
+5. When the game ends, press **Verify fair play**. Both fleets are decrypted publicly, and the [Proof of fair play](#proof-of-fair-play-page) page replays every torpedo against them.
 
 You can also skip the game wallet: *Wallet → Main wallet* signs every move in your own wallet.
 
@@ -34,6 +35,7 @@ You can also skip the game wallet: *Wallet → Main wallet* signs every move in 
 | Sonar answer ("any signal in this 3×3 area?") | **Only the player who pinged** | The opponent learns what you know and dives away |
 | Dive destination | Only the owner | Escaping is pointless if everyone sees where you went |
 | Bot fleet | Nobody, not even the deployer (onchain FHE randomness) | The player reads the bot's board from storage |
+| Bot's aim | Nobody, until the torpedo has landed | The player predicts the next shot and dives out of the way |
 
 Commit-reveal cannot express this game. A contract cannot answer a sonar query on a committed board without opening it, and it cannot move a committed base without revealing the commitment. With FHE the contract computes on hidden state and reveals exactly one bit per action, and only to the player who is allowed to see it.
 
@@ -53,11 +55,28 @@ Commit-reveal cannot express this game. A contract cannot answer a sonar query o
 
 ## Fairness: every result can be verified
 
-- **Bot fleet from onchain FHE randomness.** `FHE.randEuint8()` places three distinct cells and a decoy. They stay encrypted for the whole game, so nobody can know them, including the deployer.
-- **The bot cannot cheat.** It fires at a pseudo-random cell it has not struck yet (`_botTarget`), using only public data. It has no access to your encrypted board.
+- **Bot fleet from onchain FHE randomness.** `FHE.randEuint16()` places three distinct cells and a decoy. The draws are 16-bit before the modulo, so no cell is favoured by more than 0.06%. They stay encrypted for the whole game, so nobody can know them, including the deployer.
+- **The bot's aim is encrypted randomness too.** Each bot torpedo picks a uniformly random cell it has not struck yet, *inside FHE* (`_randomUnstruck`). The target is never public before the shot lands: `TorpedoFired` carries `255` (sealed), and the cell is decrypted by the KMS together with the result and checked in `resolveStrike`. A block-hash seed would let a player, or a validator, simulate `endTurn` and dive away from the next shot; encrypted randomness rules that out.
+  The pick costs one encrypted comparison per *struck* cell, not one per open cell: with open cells o₀ < o₁ < … and struck cells s₀ < s₁ < …, the r-th open cell is `r + #{j : sⱼ − j ≤ r}`. The bot's first shot costs 1.2M HCU, and its 30th about 5M (limit 20M).
+- **The bot cannot cheat.** It has no access to your encrypted board, and it uses no sonar.
 - **Torpedo results are KMS-signed.** Each strike result goes through `FHE.makePubliclyDecryptable`. Then `resolveStrike` checks the Zama KMS signatures with `FHE.checkSignatures` before applying the result, so a forged result reverts. Anyone can submit the proof, and after 45 seconds either player can settle a pending strike, so a game cannot get stuck.
 - **Cheating your own fleet only hurts you.** Out-of-grid indices are masked away, and duplicate indices merge into one base. Either way the cheater starts with *fewer* bases, so the contract needs no extra validation.
-- **Full audit at the end.** When a game finishes, both fleets (initial and final positions) become publicly decryptable. The *Inspect boards* view replays this: it shows ghost markers where a base started and then dove away. Every `StrikeResolved` event can be checked against the revealed boards.
+- **Full audit at the end.** When a game finishes, both fleets (initial and final positions) become publicly decryptable. *Inspect boards* shows them in the 3D view, with ghost markers where a base started and then dove away.
+
+### Proof of fair play page
+
+`?audit=<game id>` opens a report anyone can check, with or without a wallet (`frontend/src/audit.ts`, `AuditPage.tsx`). It reads the game and its event log from Sepolia, asks the Zama KMS to decrypt the revealed fleets, then replays the game in the browser:
+
+| Check | How |
+|---|---|
+| Every torpedo result is KMS-signed | `StrikeResolved` is only emitted after `FHE.checkSignatures` accepted the KMS proof |
+| Results match the revealed fleets | Each torpedo is replayed against the initial placement. The decoy and the "fleet destroyed" flag are always checked exactly. A hit after a silent dive is covered by the signature only, because the moved layout stays private by design |
+| Fleets placed by the rules | 3 distinct on-grid bases and 1 decoy per side |
+| Fleets only changed by hits and dives | Final fleet = initial − destroyed bases, or the same count after a dive |
+| The right commander won | The last strike sank the loser's whole fleet |
+| The bot aimed with encrypted randomness, never twice at one cell | Every bot `TorpedoFired` is sealed (`255`), and the revealed targets are all distinct |
+
+Sonar answers are never revealed, not even in the report: that information belongs to the commander who pinged.
 
 ## Player experience
 
@@ -86,13 +105,14 @@ On Sepolia a move takes a block (~12 s), plus FHE decryption. The dock shows eac
 ```
 contracts/                        Hardhat + @fhevm/solidity 0.11
   contracts/RadarDuel.sol         game logic; each board is a 36-bit mask in a euint64
-  test/RadarDuel.ts               10 tests: full PvP game, full bot game, dives, HCU limits
+  test/RadarDuel.ts               11 tests: full PvP game, full bot game, encrypted bot aim, dives, HCU limits
   tasks/RadarDuel.ts              radar:smoke, a live end-to-end game on Sepolia via the relayer
 frontend/                         Vite + React 18 + ethers v6 + @zama-fhe/relayer-sdk
   src/chain.ts                    contract, FHE encrypt/decrypt, gas and fee handling
   src/session.ts                  game wallet: create, fund, withdraw, serialized nonces
   src/useGame.ts                  polling, user decryption, strike settlement, battle log
   src/GameView.tsx                HUD, move pipeline, hover card, game over and audit view
+  src/audit.ts, AuditPage.tsx     Proof of fair play: replays any game against the revealed fleets
   src/three/                      3D scene: ocean, boards, ships, effects, camera rig
 tutorial/                         Remotion project for the 56 s how-to-play video on the home screen
                                   (npm run build renders it into frontend/public/tutorial/)
@@ -110,14 +130,15 @@ The HCU figures come from the test suite (per-transaction limit: 20M HCU). The g
 
 | Action | FHE work | HCU | Gas |
 |---|---|---|---|
-| Create vs bot (your fleet + random bot fleet) | 4 inputs, 4 random draws, shifts/ors | 6.2M | ~3.4M |
+| Create vs bot (your fleet + random bot fleet) | 4 inputs, 4 random draws, shifts/ors | 6.8M | ~3.42M |
 | Sonar | or, and, ne | 0.15M | ~0.62M |
 | Torpedo | and, ne ×2, eq, 3 public decrypts | 0.39M | ~1.26M |
 | Settle strike (`resolveStrike`) | KMS signature check | n/a | ~0.38M |
-| End turn (bot fires back) | same as torpedo | 0.39M | ~1.49M |
-| Dive | 2 inputs, shl ×2, and/xor/or, select | 0.94M | n/a |
+| End turn (bot fires back) | random draw, rank select over struck cells, shl, and ×2, not, eq, 4 public decrypts | 1.2M → ~5M | ~1.95M early game |
+| Settle the bot's strike | KMS signature check over 4 values (incl. the target cell) | n/a | ~0.39M |
+| Dive | 2 inputs, shl ×2, and/xor/or, select | 0.94M | ~0.81M |
 
-A full turn against the bot uses about 4M gas, roughly 0.0008 ETH at the client's fee floor.
+A full turn against the bot uses about 4–6M gas, roughly 0.001 ETH at the client's fee floor. The bot's turn gets more expensive as it strikes more cells, up to an estimated 4.5M gas late in a long game.
 
 ### Running reliably on Sepolia
 
@@ -135,9 +156,9 @@ Live testing turned up issues that a local mock never shows. The client handles 
 |---|---|
 | Gameplay and UX | [Rules](#rules), [Instant moves](#instant-moves-one-confirmation-then-zero-pop-ups), [move pipeline](#every-move-has-a-visible-pipeline), [3D](#3d-built-for-readability) |
 | Confidentiality design | [Why this game needs FHE](#why-this-game-needs-fhe), [Encryption flow](#encryption-flow) |
-| Fairness | [Fairness: every result can be verified](#fairness-every-result-can-be-verified): FHE-random bot fleet, KMS-verified strikes, full reveal at the end |
+| Fairness | [Fairness](#fairness-every-result-can-be-verified): FHE-random bot fleet *and* aim, KMS-verified strikes, and a [Proof of fair play](#proof-of-fair-play-page) page that replays any game |
 | Functionality on Sepolia | Live contract above, `radar:smoke` task, [Running reliably on Sepolia](#running-reliably-on-sepolia) |
-| Code quality | 10 contract tests (`npx hardhat test`), typed frontend (`tsc -b`), comments where a decision is not obvious |
+| Code quality | 11 contract tests (`npx hardhat test`), typed frontend (`tsc -b`), comments where a decision is not obvious |
 
 ## Run it locally
 
@@ -175,7 +196,8 @@ Open http://localhost:5173 and connect a Sepolia wallet. Optional environment va
 
 - **Game wallet key in `localStorage`.** Acceptable on testnet, but a production version would use a smart account with session keys.
 - **Relayer SDK.** The frontend uses `@zama-fhe/relayer-sdk` 0.4. Zama has announced that the new Zama SDK replaces it, and migrating is the next infrastructure step.
-- **Simple bot.** It fires at a random cell it has not struck yet. It uses no sonar, by design, so it can only use public information.
+- **Simple bot.** It fires at an encrypted-random cell it has not struck yet. It uses no sonar and never dives, so it can only use public information.
+- **Dive-dependent hits.** After a silent dive the exact layout at that moment stays private, so the fair-play report checks those hits through the KMS signature, the decoy and the fleet count, not cell by cell.
 
 ## License
 

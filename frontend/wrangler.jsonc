@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers static assets: serves the Vite build (npm run build -> dist).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "radar-duel",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

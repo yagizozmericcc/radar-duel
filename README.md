@@ -6,7 +6,7 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 
 | | |
 |---|---|
-| **Play** | _TODO: live demo URL_ |
+| **Play** | https://radar-duel.yeo-studio.workers.dev |
 | **Video (3 min)** | _TODO: video URL_ |
 | **Network** | Ethereum Sepolia |
 | **Contract** | `RadarDuel` at [`0x7Cb9110a2c54E56ef41F780448047030AEF4c9aF`](https://sepolia.etherscan.io/address/0x7Cb9110a2c54E56ef41F780448047030AEF4c9aF) |
@@ -169,7 +169,7 @@ Open http://localhost:5173 and connect a Sepolia wallet. Optional environment va
 | `VITE_CONTRACT_ADDRESS` | the address in `src/deployment.json` |
 | `VITE_SEPOLIA_RPC_URL` | `https://ethereum-sepolia-rpc.publicnode.com` (used by the game wallet) |
 
-`npm run build` produces a static site in `frontend/dist`. Any static host works.
+`npm run build` produces a static site in `frontend/dist`. The live demo runs on Cloudflare Workers static assets (`frontend/wrangler.jsonc`), and `npm run deploy` builds and deploys it.
 
 ## Known limitations
 

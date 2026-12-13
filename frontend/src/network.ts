@@ -110,7 +110,7 @@ export const NETWORKS: Record<NetKey, Net> = {
       chainId: "0x13882",
       chainName: "Polygon Amoy",
       nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-      rpcUrls: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://rpc-amoy.polygon.technology"],
+      rpcUrls: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://polygon-amoy.drpc.org"],
       blockExplorerUrls: ["https://amoy.polygonscan.com"],
     },
   },

@@ -41,6 +41,20 @@ export function describe(message: string): Described {
     return { kind: "error", label: "Decryption failed", body: "Your private data could not be decrypted right now.", detail: m.replace(/^Decryption failed:\s*/i, "") };
   if (/^FHE init failed/i.test(m))
     return { kind: "error", label: "Encryption offline", body: "The Zama FHE library failed to load. Reload the page.", detail: m.replace(/^FHE init failed:\s*/i, "") };
+  if (m.startsWith("NotEnoughToLoad:")) {
+    const [, have, want] = m.split(":");
+    return {
+      kind: "warn",
+      label: `Not enough ${NET.currency}`,
+      body: `Your wallet has ${Number(have).toFixed(3)} ${NET.currency}, not enough to load ${want} plus the fee. Pick a smaller amount, or get free test ${NET.currency} from ${NET.faucet.replace(/^https:\/\//, "")}.`,
+    };
+  }
+  if (m === "WalletRpcDown")
+    return {
+      kind: "warn",
+      label: "Your wallet can't reach the network",
+      body: `Your wallet's ${NET.short} RPC endpoint is not answering. In the wallet's network settings, set the ${NET.name} RPC URL to ${NET.rpc}, then connect again.`,
+    };
   if (/network|failed to fetch|timeout|could not coalesce|ECONN|503|502/i.test(m))
     return { kind: "retry", label: "Network hiccup", body: `${NET.short} or the Zama relayer did not answer. Try again in a moment.`, detail: m };
   if (/out of gas|execution reverted|CALL_EXCEPTION/i.test(m))

@@ -1,4 +1,4 @@
-import { BrowserProvider, Contract, ContractRunner, JsonRpcSigner, Log, Provider, Signer, TransactionRequest, hexlify, toBeHex, zeroPadValue } from "ethers";
+import { BrowserProvider, Contract, ContractRunner, JsonRpcProvider, JsonRpcSigner, Log, Provider, Signer, TransactionRequest, TransactionResponse, hexlify, toBeHex, zeroPadValue } from "ethers";
 import abi from "./abi.json";
 import { NET } from "./network";
 
@@ -32,6 +32,13 @@ export const POLL_MS = NET.pollMs;
  */
 const GAS_PAD_PERCENT = 130n;
 
+let reader: JsonRpcProvider | null = null;
+/**
+ * Public RPC for every read (estimates, fees, receipts, game state). The browser wallet only signs
+ * and broadcasts, so a wallet whose RPC endpoint is slow or down does not break the game's reads.
+ */
+export const readProvider = () => (reader ??= new JsonRpcProvider(RPC_URL, Number(NET.chainId), { staticNetwork: true, pollingInterval: POLL_MS }));
+
 /** Fills in a padded gas limit and an aggressive EIP-1559 fee, unless the caller set them. */
 export async function prepareTx(provider: Provider, from: string, tx: TransactionRequest): Promise<TransactionRequest> {
   const out: TransactionRequest = { ...tx };
@@ -55,7 +62,19 @@ export async function prepareTx(provider: Provider, from: string, tx: Transactio
 /** Browser-wallet signer that hands the wallet our padded gas and faster fee as its suggestion. */
 class FastBrowserSigner extends JsonRpcSigner {
   override async sendUncheckedTransaction(tx: TransactionRequest): Promise<string> {
-    return super.sendUncheckedTransaction(await prepareTx(this.provider, this.address, tx));
+    return super.sendUncheckedTransaction(await prepareTx(readProvider(), this.address, tx));
+  }
+
+  /** The wallet signs and broadcasts; waiting for the transaction and its receipt uses public RPC. */
+  override async sendTransaction(tx: TransactionRequest): Promise<TransactionResponse> {
+    const hash = await this.sendUncheckedTransaction(tx);
+    const reader = readProvider();
+    for (let i = 0; i < 120; i++) {
+      const sent = await reader.getTransaction(hash);
+      if (sent) return sent;
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+    throw new Error(`Transaction ${hash} was not seen on ${NET.name}. Check your wallet's activity.`);
   }
 }
 
@@ -68,6 +87,7 @@ export async function connectWallet(): Promise<JsonRpcSigner> {
     await switchWalletChain();
     return connectWallet();
   }
+  await ensureWalletRpc();
   const { address } = await provider.getSigner();
   return new FastBrowserSigner(provider, address);
 }
@@ -91,6 +111,31 @@ export async function gameLogs(provider: Provider, id: bigint, from: number): Pr
     ranges.map(([fromBlock, toBlock], i) => provider.getLogs({ ...filter, fromBlock, toBlock: i === ranges.length - 1 ? "latest" : toBlock })),
   );
   return chunks.flat();
+}
+
+/** Resolves to whether the wallet's own RPC endpoint answers for the current chain. */
+async function walletRpcAlive(): Promise<boolean> {
+  const answer = window.ethereum.request({ method: "eth_blockNumber" }).then(
+    () => true,
+    () => false,
+  );
+  return Promise.race([answer, new Promise<boolean>((r) => setTimeout(() => r(false), 8000))]);
+}
+
+/**
+ * Wallets broadcast through their own RPC endpoint. MetaMask's built-in Polygon Amoy endpoint
+ * (rpc-amoy.polygon.technology) has been unreachable, which makes every wallet call fail with
+ * "could not coalesce error". Offer the wallet a working endpoint, and explain if it still fails.
+ */
+async function ensureWalletRpc() {
+  if (await walletRpcAlive()) return;
+  try {
+    await window.ethereum.request({ method: "wallet_addEthereumChain", params: [NET.addChain] });
+  } catch {
+    // declined, or the wallet does not let a site add an endpoint to a known network
+  }
+  if (await walletRpcAlive()) return;
+  throw new Error(`WalletRpcDown`);
 }
 
 /** Asks the browser wallet to move to the active network, adding it first if the wallet does not know it. */
@@ -239,11 +284,30 @@ export function area(center: number): number[] {
   return out;
 }
 
+/** Messages that say nothing about the cause; look deeper when the top-level error is one of these. */
+const VAGUE = /could not coalesce|internal json-rpc error|unknown error|^error$/i;
+
+/** The most specific message inside a nested wallet / RPC error (MetaMask wraps the node's reply). */
+function innerMessage(err: unknown, depth = 0): string | null {
+  if (!err || typeof err !== "object" || depth > 6) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const o = err as any;
+  for (const k of ["data", "originalError", "error", "info", "cause"]) {
+    const deeper = innerMessage(o[k], depth + 1);
+    if (deeper) return deeper;
+  }
+  const own = typeof o.message === "string" ? o.message : typeof o.data === "string" && !o.data.startsWith("0x") ? o.data : null;
+  return own && !VAGUE.test(own) ? own : null;
+}
+
 export function errorMessage(e: unknown): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const err = e as any;
   const name = err?.revert?.name || err?.info?.error?.data?.message;
   if (name) return name;
-  if (err?.code === "ACTION_REJECTED") return "Transaction rejected in wallet.";
-  return err?.shortMessage || err?.reason || err?.message || String(e);
+  if (err?.code === "ACTION_REJECTED" || err?.code === 4001 || err?.error?.code === 4001) return "Transaction rejected in wallet.";
+  const top: string = err?.shortMessage || err?.reason || err?.message || String(e);
+  if (!VAGUE.test(top)) return top;
+  const inner = innerMessage(err);
+  return inner ? `${inner} (${top})` : top;
 }

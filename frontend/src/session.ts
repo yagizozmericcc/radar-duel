@@ -1,13 +1,13 @@
 import {
-  JsonRpcProvider,
   NonceManager,
   Signer,
   TransactionRequest,
   TransactionResponse,
   Wallet,
+  formatEther,
   parseEther,
 } from "ethers";
-import { POLL_MS, RPC_URL, prepareTx } from "./chain";
+import { prepareTx, readProvider } from "./chain";
 import { NET } from "./network";
 
 /**
@@ -20,8 +20,8 @@ import { NET } from "./network";
  * network (same address), each with its own balance.
  */
 
-let provider: JsonRpcProvider | null = null;
-export const sessionProvider = () => (provider ??= new JsonRpcProvider(RPC_URL, Number(NET.chainId), { staticNetwork: true, pollingInterval: POLL_MS }));
+/** The game wallet reads and broadcasts through the public RPC (see readProvider). */
+export const sessionProvider = readProvider;
 
 /** Below this balance the game wallet is considered empty and asks for a top-up. */
 export const MIN_BALANCE = NET.minBalance;
@@ -65,7 +65,13 @@ export const balanceOf = (address: string) => sessionProvider().getBalance(addre
 
 /** Moves `amount` testnet ETH / POL from the main wallet into the game wallet (one wallet confirmation). */
 export async function topUp(main: Signer, to: string, amount: string) {
-  const tx = await main.sendTransaction({ to, value: parseEther(amount) });
+  const value = parseEther(amount);
+  const from = await main.getAddress();
+  const p = readProvider();
+  const [have, fee] = await Promise.all([p.getBalance(from), prepareTx(p, from, { to, value, gasLimit: 21000n })]);
+  if (have < value + 21000n * (fee.maxFeePerGas as bigint))
+    throw new Error(`NotEnoughToLoad:${formatEther(have)}:${amount}`);
+  const tx = await main.sendTransaction({ to, value });
   await tx.wait();
 }
 

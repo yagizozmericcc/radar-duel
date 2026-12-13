@@ -119,7 +119,7 @@ export function WalletPanel({ owner, session, mode, balance, busy, onTopUp, onWi
 }
 
 export function FundCard({ address, busy, onTopUp, onUseMain }: { address: string; busy: string | null; onTopUp: (a: string) => void; onUseMain: () => void }) {
-  const [amount, setAmount] = useState<string>(TOP_UPS[1]);
+  const [amount, setAmount] = useState<string>(TOP_UPS[NET.key === "amoy" ? 0 : 1]);
   return (
     <div className="fund-card panel">
       <div className="eyebrow">One-time setup</div>

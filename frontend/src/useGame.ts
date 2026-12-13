@@ -1,6 +1,6 @@
-import { Contract, Signer, toBeHex, zeroPadValue } from "ethers";
+import { Contract, Signer } from "ethers";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CONTRACT_ADDRESS, ZERO_HANDLE, cellName, errorMessage, publicDecrypt, userDecrypt } from "./chain";
+import { ZERO_HANDLE, cellName, errorMessage, gameLogs, publicDecrypt, userDecrypt } from "./chain";
 
 export const STATUS = { None: 0, Waiting: 1, Active: 2, Finished: 3 } as const;
 export const DRAW = 2;
@@ -93,6 +93,102 @@ function newestFirst(entries: LogEntry[]): LogEntry[] {
   return groups.reverse().flatMap((g) => (g[0].kind === "turn" || g[0].kind === "over" ? [g[0], ...g.slice(1).reverse()] : g.reverse()));
 }
 
+/** Reads everything public about a game (works with a signer or a read-only provider). */
+export async function readGame(contract: Contract, id: bigint): Promise<GameState> {
+  const [g, p0, p1, s0, s1] = await Promise.all([
+    contract.getGame(id),
+    contract.getPlayer(id, 0),
+    contract.getPlayer(id, 1),
+    contract.getScans(id, 0),
+    contract.getScans(id, 1),
+  ]);
+  return {
+    id,
+    status: Number(g.status),
+    vsBot: g.vsBot,
+    turn: Number(g.turn),
+    winner: Number(g.winner),
+    round: Number(g.round),
+    lastActionAt: Number(g.lastActionAt),
+    startBlock: Number(g.startBlock),
+    pending: {
+      active: g.pending.active,
+      attacker: Number(g.pending.attacker),
+      cell: Number(g.pending.cell),
+      hit: g.pending.hit,
+      decoyHit: g.pending.decoyHit,
+      fleetDestroyed: g.pending.fleetDestroyed,
+      cellHidden: g.pending.cellHidden,
+      secretCell: g.pending.secretCell,
+    },
+    players: [toPlayer(p0), toPlayer(p1)],
+    scans: [toScans(s0), toScans(s1)],
+  };
+}
+
+/**
+ * The game's battle log, newest turn first. One getLogs call: every event has gameId as its first
+ * indexed topic. `who` names a seat ("You", "Bot", "Commander 1"…), `tone` colours it.
+ */
+export async function readLog(
+  contract: Contract,
+  state: GameState,
+  who: (i: number) => string,
+  tone: (i: number) => LogEntry["tone"],
+): Promise<LogEntry[]> {
+  if (!state.startBlock) return [];
+  const provider = contract.runner!.provider!;
+  const logs = await gameLogs(provider, state.id, state.startBlock);
+  const entries: LogEntry[] = [];
+  for (const l of logs) {
+    const ev = contract.interface.parseLog(l);
+    if (!ev) continue;
+    const key = `${l.transactionHash}:${l.index}`;
+    const a = ev.args;
+    const base = { key, block: l.blockNumber };
+    switch (ev.name) {
+      case "SonarPing": {
+        const p = Number(a.player);
+        const cell = cellName(Number(a.center));
+        entries.push({ ...base, kind: "sonar", tone: tone(p), actor: who(p), cell, text: `${who(p)} pinged sonar around ${cell}` });
+        break;
+      }
+      case "StrikeResolved": {
+        const p = Number(a.attacker);
+        const cell = cellName(Number(a.cell));
+        const result = a.hit ? "hit" : a.decoyHit ? "decoy" : "miss";
+        const res = a.hit ? "HIT, base destroyed" : a.decoyHit ? "hit a decoy" : "miss";
+        entries.push({ ...base, kind: "strike", tone: tone(p), actor: who(p), cell, result, text: `${who(p)} torpedoed ${cell}: ${res}` });
+        break;
+      }
+      case "Dived": {
+        const p = Number(a.player);
+        entries.push({ ...base, kind: "dive", tone: tone(p), actor: who(p), text: `${who(p)} performed a silent dive` });
+        break;
+      }
+      case "TurnStarted": {
+        const p = Number(a.player);
+        const round = Math.floor(Number(a.round) / 2) + 1;
+        const turn = who(p) === "You" ? "Your turn" : `${who(p)}'s turn`;
+        entries.push({ ...base, kind: "turn", tone: "neutral", actor: who(p), round, text: `Round ${round} · ${turn}` });
+        break;
+      }
+      case "GameOver":
+        entries.push({ ...base, kind: "over", tone: "neutral", text: "Game over" });
+        break;
+    }
+  }
+  return newestFirst(entries);
+}
+
+/** Publicly decrypts both fleets of a finished game. */
+export async function readReveal(players: PlayerState[]): Promise<Reveal> {
+  const handles = players.flatMap((p) => [p.initialBases, p.initialDecoy, p.bases]);
+  const { clear } = await publicDecrypt(handles);
+  const v = (h: string) => BigInt((clear[h.toLowerCase()] as bigint) ?? 0n);
+  return players.map((p) => ({ initialBases: v(p.initialBases), initialDecoy: v(p.initialDecoy), finalBases: v(p.bases) }));
+}
+
 /** How long a freshly created handle may be unknown to Zama's gateway before we report it. */
 const PROPAGATION_GRACE_MS = 60_000;
 const isPropagationLag = (msg: string) => /not (authorized|allowed)|not.*decrypt/i.test(msg);
@@ -137,93 +233,18 @@ export function useGame(contract: Contract, signer: Signer, account: string, id:
   const me = game ? game.players.findIndex((p) => p.addr.toLowerCase() === account.toLowerCase()) : -1;
 
   const refresh = useCallback(async () => {
-    const [g, p0, p1, s0, s1] = await Promise.all([
-      contract.getGame(id),
-      contract.getPlayer(id, 0),
-      contract.getPlayer(id, 1),
-      contract.getScans(id, 0),
-      contract.getScans(id, 1),
-    ]);
-    const state: GameState = {
-      id,
-      status: Number(g.status),
-      vsBot: g.vsBot,
-      turn: Number(g.turn),
-      winner: Number(g.winner),
-      round: Number(g.round),
-      lastActionAt: Number(g.lastActionAt),
-      startBlock: Number(g.startBlock),
-      pending: {
-        active: g.pending.active,
-        attacker: Number(g.pending.attacker),
-        cell: Number(g.pending.cell),
-        hit: g.pending.hit,
-        decoyHit: g.pending.decoyHit,
-        fleetDestroyed: g.pending.fleetDestroyed,
-        cellHidden: g.pending.cellHidden,
-        secretCell: g.pending.secretCell,
-      },
-      players: [toPlayer(p0), toPlayer(p1)],
-      scans: [toScans(s0), toScans(s1)],
-    };
+    const state = await readGame(contract, id);
     setGame(state);
     return state;
   }, [contract, id]);
 
-  // Event log (one getLogs call: every event has gameId as first indexed topic)
   const refreshLog = useCallback(
     async (state: GameState, myIndex: number) => {
-      if (!state.startBlock) return;
-      const provider = contract.runner!.provider!;
-      const logs = await provider.getLogs({
-        address: CONTRACT_ADDRESS,
-        fromBlock: state.startBlock,
-        topics: [null, zeroPadValue(toBeHex(id), 32)],
-      });
       const who = (i: number) => (i === myIndex ? "You" : state.vsBot && i === 1 ? "Bot" : "Enemy");
       const tone = (i: number): LogEntry["tone"] => (i === myIndex ? "me" : "enemy");
-      const entries: LogEntry[] = [];
-      for (const l of logs) {
-        const ev = contract.interface.parseLog(l);
-        if (!ev) continue;
-        const key = `${l.transactionHash}:${l.index}`;
-        const a = ev.args;
-        const base = { key, block: l.blockNumber };
-        switch (ev.name) {
-          case "SonarPing": {
-            const p = Number(a.player);
-            const cell = cellName(Number(a.center));
-            entries.push({ ...base, kind: "sonar", tone: tone(p), actor: who(p), cell, text: `${who(p)} pinged sonar around ${cell}` });
-            break;
-          }
-          case "StrikeResolved": {
-            const p = Number(a.attacker);
-            const cell = cellName(Number(a.cell));
-            const result = a.hit ? "hit" : a.decoyHit ? "decoy" : "miss";
-            const res = a.hit ? "HIT, base destroyed" : a.decoyHit ? "hit a decoy" : "miss";
-            entries.push({ ...base, kind: "strike", tone: tone(p), actor: who(p), cell, result, text: `${who(p)} torpedoed ${cell}: ${res}` });
-            break;
-          }
-          case "Dived": {
-            const p = Number(a.player);
-            entries.push({ ...base, kind: "dive", tone: tone(p), actor: who(p), text: `${who(p)} performed a silent dive` });
-            break;
-          }
-          case "TurnStarted": {
-            const p = Number(a.player);
-            const round = Math.floor(Number(a.round) / 2) + 1;
-            const turn = p === myIndex ? "Your turn" : `${who(p)}'s turn`;
-            entries.push({ ...base, kind: "turn", tone: "neutral", actor: who(p), round, text: `Round ${round} · ${turn}` });
-            break;
-          }
-          case "GameOver":
-            entries.push({ ...base, kind: "over", tone: "neutral", text: "Game over" });
-            break;
-        }
-      }
-      setLog(newestFirst(entries));
+      setLog(await readLog(contract, state, who, tone));
     },
-    [contract, id],
+    [contract],
   );
 
   const decryptMine = useCallback(
@@ -305,10 +326,7 @@ export function useGame(contract: Contract, signer: Signer, account: string, id:
     if (revealing.current) return;
     revealing.current = true;
     try {
-      const handles = state.players.flatMap((p) => [p.initialBases, p.initialDecoy, p.bases]);
-      const { clear } = await publicDecrypt(handles);
-      const v = (h: string) => BigInt((clear[h.toLowerCase()] as bigint) ?? 0n);
-      setReveal(state.players.map((p) => ({ initialBases: v(p.initialBases), initialDecoy: v(p.initialDecoy), finalBases: v(p.bases) })));
+      setReveal(await readReveal(state.players));
     } catch {
       revealing.current = false; // retry on next poll
     }

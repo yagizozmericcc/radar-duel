@@ -17,6 +17,7 @@ import "./tasks/RadarDuel";
 const MNEMONIC: string = vars.get("MNEMONIC", "test test test test test test test test test test test junk");
 const PRIVATE_KEY: string = vars.get("PRIVATE_KEY", "");
 const SEPOLIA_RPC_URL: string = vars.get("SEPOLIA_RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com");
+const AMOY_RPC_URL: string = vars.get("AMOY_RPC_URL", "https://polygon-amoy-bor-rpc.publicnode.com");
 
 const config: HardhatUserConfig = {
   defaultNetwork: "hardhat",
@@ -59,6 +60,17 @@ const config: HardhatUserConfig = {
           },
       chainId: 11155111,
       url: SEPOLIA_RPC_URL,
+    },
+    amoy: {
+      accounts: PRIVATE_KEY
+        ? [PRIVATE_KEY.startsWith("0x") ? PRIVATE_KEY : `0x${PRIVATE_KEY}`]
+        : {
+            mnemonic: MNEMONIC,
+            path: "m/44'/60'/0'/0/",
+            count: 10,
+          },
+      chainId: 80002,
+      url: AMOY_RPC_URL,
     },
   },
   paths: {

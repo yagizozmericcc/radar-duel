@@ -1,3 +1,4 @@
+import { NET } from "./network";
 import { formatEther } from "ethers";
 import { useState } from "react";
 import { Notice } from "./Notice";
@@ -30,7 +31,7 @@ export function WalletChip({ mode, address, balance, low, fheReady, open, onClic
           <span className="wallet-chip-kind">
             <IconBolt size={12} /> Instant
           </span>
-          <span className="wallet-chip-bal">{eth(balance)} ETH</span>
+          <span className="wallet-chip-bal">{eth(balance)} {NET.currency}</span>
         </>
       ) : (
         <span>{short(address)}</span>
@@ -85,7 +86,7 @@ export function WalletPanel({ owner, session, mode, balance, busy, onTopUp, onWi
         <span className="wallet-label">Game wallet</span>
         <div className="wallet-balance-row">
           <b>{eth(balance)}</b>
-          <span>ETH</span>
+          <span>{NET.currency}</span>
         </div>
         <button className="wallet-addr" onClick={copy} title="Copy address">
           {short(session.address)} <IconCopy size={12} /> {copied && <em>copied</em>}
@@ -111,7 +112,7 @@ export function WalletPanel({ owner, session, mode, balance, busy, onTopUp, onWi
       )}
 
       <p className="wallet-note">
-        <IconLock size={12} /> The game wallet's key is stored in this browser only (Sepolia testnet). Withdraw before clearing browser data.
+        <IconLock size={12} /> The game wallet's key is stored in this browser only ({NET.name} testnet). Withdraw before clearing browser data.
       </p>
     </div>
   );
@@ -130,7 +131,7 @@ export function FundCard({ address, busy, onTopUp, onUseMain }: { address: strin
       <div className="fund-amounts" role="radiogroup" aria-label="Amount">
         {TOP_UPS.map((a) => (
           <button key={a} className={amount === a ? "on" : ""} onClick={() => setAmount(a)} role="radio" aria-checked={amount === a}>
-            {a} ETH
+            {a} {NET.currency}
           </button>
         ))}
       </div>
@@ -141,14 +142,19 @@ export function FundCard({ address, busy, onTopUp, onUseMain }: { address: strin
               <span className="spinner" /> {busy}
             </>
           ) : (
-            `Load ${amount} ETH`
+            `Load ${amount} ${NET.currency}`
           )}
         </button>
         <button className="btn btn-link" onClick={onUseMain} disabled={!!busy}>
           Play with my main wallet instead
         </button>
       </div>
-      <div className="fund-to">to game wallet {short(address)}</div>
+      <div className="fund-to">
+        to game wallet {short(address)} ·{" "}
+        <a href={NET.faucet} target="_blank" rel="noreferrer">
+          free test {NET.currency}
+        </a>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// Copies the Zama relayer SDK bundle into /public and the contract ABI + Sepolia address into /src.
+// Copies the Zama relayer SDK bundle into /public and the contract ABI + per-network addresses into /src.
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,11 +18,15 @@ if (existsSync(artifact)) {
   writeFileSync(join(root, "src", "abi.json"), JSON.stringify(abi, null, 2));
 }
 
-const deployment = join(contracts, "deployments", "sepolia", "RadarDuel.json");
-if (existsSync(deployment)) {
-  const { address, receipt } = JSON.parse(readFileSync(deployment, "utf8"));
-  writeFileSync(join(root, "src", "deployment.json"), JSON.stringify({ address, blockNumber: receipt?.blockNumber ?? 0 }, null, 2));
-} else if (!existsSync(join(root, "src", "deployment.json"))) {
-  writeFileSync(join(root, "src", "deployment.json"), JSON.stringify({ address: "", blockNumber: 0 }, null, 2));
+// One entry per network the game is deployed on (contracts/deployments/<network>/RadarDuel.json).
+const out = join(root, "src", "deployment.json");
+const current = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : {};
+for (const net of ["sepolia", "amoy"]) {
+  const file = join(contracts, "deployments", net, "RadarDuel.json");
+  if (existsSync(file)) {
+    const { address, receipt } = JSON.parse(readFileSync(file, "utf8"));
+    current[net] = { address, blockNumber: receipt?.blockNumber ?? 0 };
+  } else current[net] ??= { address: "", blockNumber: 0 };
 }
-console.log("synced relayer SDK, ABI and deployment");
+writeFileSync(out, JSON.stringify(current, null, 2));
+console.log("synced relayer SDK, ABI and deployments:", Object.keys(current).join(", "));

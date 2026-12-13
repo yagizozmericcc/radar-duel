@@ -1,6 +1,6 @@
-import { BrowserProvider, Contract, ContractRunner, JsonRpcSigner, Provider, Signer, TransactionRequest, hexlify, parseUnits } from "ethers";
+import { BrowserProvider, Contract, ContractRunner, JsonRpcSigner, Log, Provider, Signer, TransactionRequest, hexlify, toBeHex, zeroPadValue } from "ethers";
 import abi from "./abi.json";
-import deployment from "./deployment.json";
+import { NET } from "./network";
 
 declare global {
   interface Window {
@@ -11,11 +11,10 @@ declare global {
   }
 }
 
-export const CONTRACT_ADDRESS: string = (import.meta.env.VITE_CONTRACT_ADDRESS as string) || deployment.address;
-export const DEPLOY_BLOCK: number = deployment.blockNumber || 0;
-export const SEPOLIA_CHAIN_ID = 11155111n;
-export const EXPLORER = "https://sepolia.etherscan.io";
-export const SEPOLIA_RPC_URL: string = (import.meta.env.VITE_SEPOLIA_RPC_URL as string) || "https://ethereum-sepolia-rpc.publicnode.com";
+export const CONTRACT_ADDRESS: string = NET.address;
+export const DEPLOY_BLOCK: number = NET.deployBlock;
+export const EXPLORER = NET.explorer;
+export const RPC_URL = NET.rpc;
 export const ZERO_HANDLE = "0x" + "0".repeat(64);
 /** `pending.cell` of a bot torpedo whose target is still encrypted */
 export const SECRET_CELL = 255;
@@ -24,14 +23,8 @@ export const SECRET_CELL = 255;
 // Transaction speed & reliability
 // -------------------------------------------------------------------------------------------------
 
-/** How often providers check for new blocks / receipts (ethers defaults to 4s; Sepolia blocks are 12s). */
-export const POLL_MS = 1000;
-
-/**
- * Priority fee floor. Sepolia's suggested tip is often a few wei; we pay well above it so moves
- * land in the next block even when the network is busy. ~4M gas per turn × 0.2 gwei ≈ 0.0008 ETH.
- */
-const TIP_FLOOR = parseUnits("0.2", "gwei");
+/** How often providers check for new blocks / receipts (ethers defaults to 4s; Sepolia blocks are 12s, Amoy 1s). */
+export const POLL_MS = NET.pollMs;
 
 /**
  * FHE calls use slightly different gas from one block to the next (coprocessor / HCU accounting),
@@ -49,7 +42,10 @@ export async function prepareTx(provider: Provider, from: string, tx: Transactio
   ]);
   if (gas != null) out.gasLimit = (gas * GAS_PAD_PERCENT) / 100n;
   if (fee?.maxFeePerGas != null && fee.maxPriorityFeePerGas != null) {
-    const tip = fee.maxPriorityFeePerGas * 2n > TIP_FLOOR ? fee.maxPriorityFeePerGas * 2n : TIP_FLOOR;
+    // Priority fee: Sepolia's suggested tip is often a few wei, so it is doubled with a floor;
+    // Polygon rejects anything under 25 gwei. See NET.tipPercent / NET.tipFloor.
+    const scaled = (fee.maxPriorityFeePerGas * NET.tipPercent) / 100n;
+    const tip = scaled > NET.tipFloor ? scaled : NET.tipFloor;
     out.maxPriorityFeePerGas = tip;
     out.maxFeePerGas = fee.maxFeePerGas - fee.maxPriorityFeePerGas + tip; // 2 × base fee + tip
   }
@@ -68,16 +64,50 @@ export async function connectWallet(): Promise<JsonRpcSigner> {
   const provider = new BrowserProvider(window.ethereum, undefined, { pollingInterval: POLL_MS });
   await provider.send("eth_requestAccounts", []);
   const network = await provider.getNetwork();
-  if (network.chainId !== SEPOLIA_CHAIN_ID) {
-    try {
-      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
-    } catch {
-      throw new Error("Please switch your wallet to the Sepolia network.");
-    }
+  if (network.chainId !== NET.chainId) {
+    await switchWalletChain();
     return connectWallet();
   }
   const { address } = await provider.getSigner();
   return new FastBrowserSigner(provider, address);
+}
+
+const LOG_CHUNK = 9_000; // stay under the getLogs block-range cap of public RPCs (Amoy makes ~86k blocks a day)
+
+/** Every event of one game (gameId is the first indexed topic of all RadarDuel events), oldest first. */
+export async function gameLogs(provider: Provider, id: bigint, from: number): Promise<Log[]> {
+  const filter = { address: CONTRACT_ADDRESS, topics: [null, zeroPadValue(toBeHex(id), 32)] };
+  // Most games fit in one request. Ending at "latest" also matters behind load balancers: the node
+  // answering getLogs can be a block behind the one that answered getBlockNumber.
+  try {
+    return await provider.getLogs({ ...filter, fromBlock: from, toBlock: "latest" });
+  } catch {
+    // Older games on fast chains (Amoy makes ~86k blocks a day) exceed public RPCs' range cap.
+  }
+  const latest = await provider.getBlockNumber();
+  const ranges: [number, number][] = [];
+  for (let b = from; b <= latest; b += LOG_CHUNK) ranges.push([b, Math.min(b + LOG_CHUNK - 1, latest)]);
+  const chunks = await Promise.all(
+    ranges.map(([fromBlock, toBlock], i) => provider.getLogs({ ...filter, fromBlock, toBlock: i === ranges.length - 1 ? "latest" : toBlock })),
+  );
+  return chunks.flat();
+}
+
+/** Asks the browser wallet to move to the active network, adding it first if the wallet does not know it. */
+async function switchWalletChain() {
+  const chainId = `0x${NET.chainId.toString(16)}`; // no leading zeros (EIP-695)
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  } catch (e) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const code = (e as any)?.code ?? (e as any)?.data?.originalError?.code;
+    if (code !== 4902) throw new Error(`Please switch your wallet to ${NET.name}.`);
+    try {
+      await window.ethereum.request({ method: "wallet_addEthereumChain", params: [NET.addChain] });
+    } catch {
+      throw new Error(`Please add ${NET.name} to your wallet and switch to it.`);
+    }
+  }
 }
 
 /** Works with a signer (to play) or a bare provider (read-only, e.g. the fair-play audit). */
@@ -101,8 +131,9 @@ export function getFhe() {
         tfheParams: "/relayer-sdk/tfhe_bg.wasm",
         kmsParams: "/relayer-sdk/kms_lib_bg.wasm",
       });
-      // Without a browser wallet (e.g. someone auditing a finished game) public RPC is enough.
-      return window.relayerSDK.createInstance({ ...window.relayerSDK.SepoliaConfig, network: window.ethereum ?? SEPOLIA_RPC_URL });
+      // Reads go through public RPC: it works without a wallet (spectators, audits) and does not
+      // depend on which chain the wallet happens to be on.
+      return window.relayerSDK.createInstance({ ...window.relayerSDK.SepoliaConfig, ...NET.fhe, network: NET.rpc });
     })().catch((e) => {
       instancePromise = null;
       throw e;
@@ -125,7 +156,7 @@ type Credentials = { publicKey: string; privateKey: string; signature: string; s
 /** One wallet signature per week authorizes this browser to decrypt the player's own data. */
 async function credentials(signer: Signer): Promise<Credentials> {
   const user = await signer.getAddress();
-  const key = `radar-duel:cred:${CONTRACT_ADDRESS}:${user}`.toLowerCase();
+  const key = `radar-duel:cred:${NET.chainId}:${CONTRACT_ADDRESS}:${user}`.toLowerCase();
   const cached = localStorage.getItem(key);
   if (cached) {
     const c = JSON.parse(cached) as Credentials;

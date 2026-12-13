@@ -8,8 +8,10 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 |---|---|
 | **Play** | https://radar-duel.yeo-studio.workers.dev |
 | **Video (3 min)** | _TODO: video URL_ |
-| **Network** | Ethereum Sepolia |
-| **Contract** | `RadarDuel` at [`0xBAbd53156F1F7Aa38495F10354703f9501dcf31F`](https://sepolia.etherscan.io/address/0xBAbd53156F1F7Aa38495F10354703f9501dcf31F) |
+| **Networks** | **Ethereum Sepolia** (primary), plus **Polygon Amoy** as a fast lane with ~1 s blocks. Switch in the top bar. |
+| **Contract (Sepolia)** | `RadarDuel` at [`0xBAbd53156F1F7Aa38495F10354703f9501dcf31F`](https://sepolia.etherscan.io/address/0xBAbd53156F1F7Aa38495F10354703f9501dcf31F) |
+| **Contract (Amoy)** | `RadarDuel` at [`0x6db1131C8d833CA0F167f7B8DBd24a93cA22Abf7`](https://amoy.polygonscan.com/address/0x6db1131C8d833CA0F167f7B8DBd24a93cA22Abf7) |
+| **Spectate** | `https://radar-duel.yeo-studio.workers.dev/?watch=<game id>` follows any game live, no wallet needed (add `&net=amoy` for Amoy games) |
 | **Proof of fair play** | `https://radar-duel.yeo-studio.workers.dev/?audit=<game id>` re-checks any game in the browser, no wallet needed |
 | **Modes** | vs an onchain bot (one wallet is enough), or a 1v1 duel with a friend through an invite link |
 
@@ -24,6 +26,8 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 5. When the game ends, press **Verify fair play**. Both fleets are decrypted publicly, and the [Proof of fair play](#proof-of-fair-play-page) page replays every torpedo against them.
 
 You can also skip the game wallet: *Wallet → Main wallet* signs every move in your own wallet.
+
+Want it faster? Click the **Zama FHE · Sepolia** chip in the top bar and pick **Polygon Amoy**. Same game, same Zama FHE, blocks every ~1 s instead of ~12 s. You need test POL ([faucet](https://faucet.polygon.technology)); see [Two networks](#two-networks-sepolia-and-polygon-amoy).
 
 ---
 
@@ -89,9 +93,13 @@ A typical turn against the bot used to need **5 wallet confirmations** (sonar, t
 - The contract is unchanged. The game wallet is simply the player's address for that game. If a game was started with the other wallet, the UI offers *Switch & continue*.
 - **Trade-off:** the game wallet's key lives in `localStorage`. That is fine for a testnet game, but it is not a custody solution. The panel says so, and *Main wallet* mode is always one click away.
 
+### Spectator mode: watch without seeing
+
+`?watch=<game id>` (or *Watch a game* in the lobby, or *Spectate* inside a game) follows a match live from any browser, with no wallet. Spectators see exactly what the chain makes public: whose turn it is, where each side pinged, every torpedo and its KMS-verified result, and that someone dived. They never see a fleet, a sonar answer or a dive destination, so they know *less* than either player and cannot help anyone cheat. When the game ends, both fleets appear on the boards and the [Proof of fair play](#proof-of-fair-play-page) report is one click away.
+
 ### Every move has a visible pipeline
 
-On Sepolia a move takes a block (~12 s), plus FHE decryption. The dock shows each move as **Send → Onchain → Decrypt** (for a torpedo, the last step is *KMS reveal*). The board stays locked until the result is in, because the next decision depends on it. If decryption takes more than 45 seconds, the player can choose to continue without the result.
+On Sepolia a move takes a block (~12 s), plus FHE decryption; on Amoy the block is ~1 s, so decryption is most of the wait. The dock shows each move as **Send → Onchain → Decrypt** (for a torpedo, the last step is *KMS reveal*). The board stays locked until the result is in, because the next decision depends on it. If decryption takes more than 45 seconds, the player can choose to continue without the result.
 
 ### 3D, built for readability
 
@@ -100,6 +108,25 @@ On Sepolia a move takes a block (~12 s), plus FHE decryption. The dock shows eac
 - **Hover card:** hovering any cell explains it, for example *B2 · Miss · Signal in area (sonar R1, 3×3 around B1)*.
 - **Battle log:** grouped by round, with per-event cards.
 
+## Two networks: Sepolia and Polygon Amoy
+
+Zama's FHEVM testnet runs on two host chains that share one relayer, one KMS and one gateway: Ethereum Sepolia and Polygon Amoy. Radar Duel is deployed on both. **Sepolia is the primary network.** Amoy is there because the game is turn-based and every move waits for a block: with ~1 s blocks, a move confirms about ten times sooner.
+
+- **One contract, two chains.** `RadarDuelConfig` picks Zama's host contracts by `block.chainid`: the library's Ethereum config on Sepolia, and the Amoy addresses published in fhevm-solidity 0.13 on chain 80002. The game logic is identical.
+- **Switching.** The top-bar chip opens a network menu. The choice is kept per browser, links carry it (`?watch=3&net=amoy`), and moving the wallet to the other chain moves the app along with it. Missing chains are added to the wallet automatically.
+- **Per-network settings** live in `frontend/src/network.ts`: contract, RPC, explorer, relayer config, currency (ETH / POL), polling speed, game-wallet thresholds and fee policy. Polygon rejects priority fees below 25 gwei, so Amoy uses that floor instead of Sepolia's 0.2 gwei.
+
+Measured on Amoy, through the game's own browser code (game wallet, encryption, fee policy):
+
+| Step | Sepolia | Amoy |
+|---|---|---|
+| Transaction sent → mined | ~12 s or more (one block) | **1–2.7 s** |
+| End turn, bot fires back (mined) | ~12 s or more | **2.0 s** |
+| KMS public decryption of a strike | 4–7 s | 4.5–6.7 s (same KMS) |
+| Gas: create vs bot / end turn / settle strike | 3.42M / 1.95M / 0.39M | 1.75M / 0.75M / 0.47M |
+
+On Amoy gas costs ~60 gwei (30 gwei base fee + ~30 gwei tip), so a turn costs about 0.1–0.15 POL and a full game about 1–1.5 POL.
+
 ## Architecture
 
 ```
@@ -107,12 +134,15 @@ contracts/                        Hardhat + @fhevm/solidity 0.11
   contracts/RadarDuel.sol         game logic; each board is a 36-bit mask in a euint64
   test/RadarDuel.ts               11 tests: full PvP game, full bot game, encrypted bot aim, dives, HCU limits
   tasks/RadarDuel.ts              radar:smoke, a live end-to-end game on Sepolia via the relayer
+  scripts/deploy-amoy.cjs         deploys to Polygon Amoy (the FHEVM Hardhat plugin only targets Sepolia)
 frontend/                         Vite + React 18 + ethers v6 + @zama-fhe/relayer-sdk
+  src/network.ts                  Sepolia / Amoy settings and switching
   src/chain.ts                    contract, FHE encrypt/decrypt, gas and fee handling
   src/session.ts                  game wallet: create, fund, withdraw, serialized nonces
   src/useGame.ts                  polling, user decryption, strike settlement, battle log
   src/GameView.tsx                HUD, move pipeline, hover card, game over and audit view
   src/audit.ts, AuditPage.tsx     Proof of fair play: replays any game against the revealed fleets
+  src/SpectatorView.tsx           spectator mode: live read-only view of any game
   src/three/                      3D scene: ocean, boards, ships, effects, camera rig
 tutorial/                         Remotion project for the 56 s how-to-play video on the home screen
                                   (npm run build renders it into frontend/public/tutorial/)
@@ -157,7 +187,7 @@ Live testing turned up issues that a local mock never shows. The client handles 
 | Gameplay and UX | [Rules](#rules), [Instant moves](#instant-moves-one-confirmation-then-zero-pop-ups), [move pipeline](#every-move-has-a-visible-pipeline), [3D](#3d-built-for-readability) |
 | Confidentiality design | [Why this game needs FHE](#why-this-game-needs-fhe), [Encryption flow](#encryption-flow) |
 | Fairness | [Fairness](#fairness-every-result-can-be-verified): FHE-random bot fleet *and* aim, KMS-verified strikes, and a [Proof of fair play](#proof-of-fair-play-page) page that replays any game |
-| Functionality on Sepolia | Live contract above, `radar:smoke` task, [Running reliably on Sepolia](#running-reliably-on-sepolia) |
+| Functionality on Sepolia | Live contract above, `radar:smoke` task, [Running reliably on Sepolia](#running-reliably-on-sepolia); also live on [Polygon Amoy](#two-networks-sepolia-and-polygon-amoy) |
 | Code quality | 11 contract tests (`npx hardhat test`), typed frontend (`tsc -b`), comments where a decision is not obvious |
 
 ## Run it locally
@@ -167,12 +197,15 @@ Live testing turned up issues that a local mock never shows. The client handles 
 ```bash
 cd contracts
 npm install
-npx hardhat test                       # mock FHEVM: 10 passing
+npx hardhat test                       # mock FHEVM: 11 passing
 
 npx hardhat vars set MNEMONIC          # a funded Sepolia account
 npx hardhat vars set SEPOLIA_RPC_URL   # optional; defaults to a public RPC
 npm run deploy:sepolia
 npx hardhat --network sepolia radar:smoke --turns 3   # live end-to-end game
+
+npx hardhat vars set PRIVATE_KEY       # a funded Amoy account (test POL)
+npm run deploy:amoy -- --deploy        # writes deployments/amoy/RadarDuel.json
 ```
 
 ### Frontend
@@ -180,15 +213,17 @@ npx hardhat --network sepolia radar:smoke --turns 3   # live end-to-end game
 ```bash
 cd frontend
 npm install
-npm run dev      # syncs the ABI, the Sepolia address and the relayer SDK bundle, then starts Vite
+npm run dev      # syncs the ABI, the Sepolia and Amoy addresses and the relayer SDK bundle, then starts Vite
 ```
 
-Open http://localhost:5173 and connect a Sepolia wallet. Optional environment variables:
+Open http://localhost:5173 and connect a wallet (Sepolia by default; `?net=amoy` for Amoy). Optional environment variables:
 
 | Variable | Default |
 |---|---|
-| `VITE_CONTRACT_ADDRESS` | the address in `src/deployment.json` |
-| `VITE_SEPOLIA_RPC_URL` | `https://ethereum-sepolia-rpc.publicnode.com` (used by the game wallet) |
+| `VITE_CONTRACT_ADDRESS` | the Sepolia address in `src/deployment.json` |
+| `VITE_SEPOLIA_RPC_URL` | `https://ethereum-sepolia-rpc.publicnode.com` (used by the game wallet and spectators) |
+| `VITE_AMOY_CONTRACT_ADDRESS` | the Amoy address in `src/deployment.json` |
+| `VITE_AMOY_RPC_URL` | `https://polygon-amoy-bor-rpc.publicnode.com` |
 
 `npm run build` produces a static site in `frontend/dist`. The live demo runs on Cloudflare Workers static assets (`frontend/wrangler.jsonc`), and `npm run deploy` builds and deploys it.
 

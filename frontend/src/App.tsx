@@ -1,10 +1,13 @@
 import { JsonRpcSigner } from "ethers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CONTRACT_ADDRESS, connectWallet, encryptCells, errorMessage, gameContract, getFhe } from "./chain";
+import { NetworkMenu } from "./NetworkMenu";
+import { NET, NETWORKS, netParam, switchNetwork } from "./network";
+import { CONTRACT_ADDRESS, EXPLORER, connectWallet, encryptCells, errorMessage, gameContract, getFhe } from "./chain";
 import { AuditPage } from "./AuditPage";
 import { GameView } from "./GameView";
+import { SpectatorView } from "./SpectatorView";
 import { Notice } from "./Notice";
-import { IconBolt, IconBot, IconClose, IconLink, IconLock, IconPlay, IconShield, IconSwords, IconTrophy } from "./icons";
+import { IconBolt, IconBot, IconClose, IconEye, IconLink, IconPlay, IconShield, IconSwords, IconTrophy } from "./icons";
 import { GlyphDive, GlyphEnergy, GlyphSetup, GlyphSonar, GlyphTorpedo, GlyphVictory } from "./RuleGlyphs";
 import { LogoMark, Wordmark } from "./Logo";
 import { Placement } from "./Placement";
@@ -19,19 +22,23 @@ type Screen =
   | { name: "lobby" }
   | { name: "place"; vsBot: boolean; joinId?: bigint }
   | { name: "game"; id: bigint }
-  | { name: "audit"; id: bigint };
+  | { name: "audit"; id: bigint }
+  | { name: "watch"; id: bigint };
 
 type GameSummary = { id: bigint; status: number; vsBot: boolean; winner: number; me: number; myTurn: boolean };
 
-const urlId = (key: "game" | "audit") => {
+const urlId = (key: "game" | "audit" | "watch") => {
   const g = new URLSearchParams(location.search).get(key);
   return g && /^\d+$/.test(g) ? BigInt(g) : null;
 };
 const urlGame = () => urlId("game");
-/** ?audit=ID opens the Proof of fair play page. It needs no wallet. */
+/** ?audit=ID opens the Proof of fair play page, ?watch=ID spectates a game. Neither needs a wallet. */
 const initialScreen = (): Screen => {
-  const id = urlId("audit");
-  return id !== null ? { name: "audit", id } : { name: "lobby" };
+  const audit = urlId("audit");
+  if (audit !== null) return { name: "audit", id: audit };
+  const watch = urlId("watch");
+  if (watch !== null) return { name: "watch", id: watch };
+  return { name: "lobby" };
 };
 
 export default function App() {
@@ -54,6 +61,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [games, setGames] = useState<GameSummary[]>([]);
   const [joinInput, setJoinInput] = useState("");
+  const [watchInput, setWatchInput] = useState("");
   const [fheReady, setFheReady] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
@@ -118,17 +126,23 @@ export default function App() {
   useEffect(() => {
     if (!window.ethereum) return;
     const reload = () => location.reload();
+    // Switching the wallet to the other supported network moves the app along with it.
+    const chainChanged = (hex: string) => {
+      const next = Object.values(NETWORKS).find((n) => n.chainId === BigInt(hex));
+      if (next && next.key !== NET.key) switchNetwork(next.key);
+      else reload();
+    };
     window.ethereum.on?.("accountsChanged", reload);
-    window.ethereum.on?.("chainChanged", reload);
+    window.ethereum.on?.("chainChanged", chainChanged);
     return () => {
       window.ethereum.removeListener?.("accountsChanged", reload);
-      window.ethereum.removeListener?.("chainChanged", reload);
+      window.ethereum.removeListener?.("chainChanged", chainChanged);
     };
   }, []);
 
   const go = useCallback((s: Screen) => {
     setScreen(s);
-    const url = s.name === "game" ? `?game=${s.id}` : s.name === "audit" ? `?audit=${s.id}` : location.pathname;
+    const url = s.name === "lobby" || s.name === "place" ? location.pathname : `?${s.name}=${s.id}${netParam()}`;
     history.replaceState(null, "", url);
     window.scrollTo({ top: 0 });
   }, []);
@@ -202,7 +216,7 @@ export default function App() {
   };
 
   const kind =
-    screen.name === "audit" ? "audit" : !owner ? "intro" : screen.name === "game" && contract && signer ? "game" : screen.name === "place" ? "place" : "lobby";
+    screen.name === "audit" ? "audit" : screen.name === "watch" ? "watch" : !owner ? "intro" : screen.name === "game" && contract && signer ? "game" : screen.name === "place" ? "place" : "lobby";
 
   return (
     <>
@@ -214,16 +228,7 @@ export default function App() {
             <Wordmark />
           </button>
           <div className="topbar-right">
-            <span className="zama-chip" title="Fleet positions are encrypted with Zama fully homomorphic encryption · Sepolia testnet">
-              <span className="zama-chip-brand">
-                <IconLock size={13} strokeWidth={2.4} />
-                Zama FHE
-              </span>
-              <span className="zama-chip-net">
-                <i />
-                Sepolia
-              </span>
-            </span>
+            <NetworkMenu />
             {owner ? (
               <WalletChip
                 mode={mode}
@@ -323,6 +328,28 @@ export default function App() {
                     </span>
                   </div>
                 </div>
+                <div className="mode-cards">
+                  <div className="mode-card mode-card-join mode-card-watch">
+                    <span className="mode-icon mode-icon-watch">
+                      <IconEye size={26} />
+                    </span>
+                    <span className="mode-body">
+                      <b>Watch a game</b>
+                      <span>Follow any match live. You see every shot, never a hidden fleet.</span>
+                      <span className="join-row">
+                        <input
+                          placeholder="Game ID"
+                          value={watchInput}
+                          onChange={(e) => setWatchInput(e.target.value.replace(/\D/g, ""))}
+                          onKeyDown={(e) => e.key === "Enter" && watchInput && go({ name: "watch", id: BigInt(watchInput) })}
+                        />
+                        <button className="btn btn-ghost btn-sm" disabled={!watchInput} onClick={() => go({ name: "watch", id: BigInt(watchInput) })}>
+                          Watch
+                        </button>
+                      </span>
+                    </span>
+                  </div>
+                </div>
 
                 <div className="panel games-panel">
                   <div className="panel-head">
@@ -389,6 +416,15 @@ export default function App() {
             id={screen.id}
             onExit={() => go({ name: "lobby" })}
             onAudit={() => go({ name: "audit", id: screen.id })}
+            onWatch={() => go({ name: "watch", id: screen.id })}
+          />
+        )}
+        {kind === "watch" && screen.name === "watch" && (
+          <SpectatorView
+            key={screen.id.toString()}
+            id={screen.id}
+            onExit={() => go({ name: "lobby" })}
+            onAudit={() => go({ name: "audit", id: screen.id })}
           />
         )}
         {kind === "audit" && screen.name === "audit" && (
@@ -398,6 +434,7 @@ export default function App() {
             onBack={() => go({ name: "lobby" })}
             onOpen={contract ? () => go({ name: "game", id: screen.id }) : undefined}
             onAudit={(id) => go({ name: "audit", id })}
+            onWatch={() => go({ name: "watch", id: screen.id })}
           />
         )}
       </div>
@@ -422,7 +459,7 @@ function Intro({ onConnect, connecting }: { onConnect: () => void; connecting: b
     <main className="page">
       <section className="hero">
         <div className="eyebrow">
-          <span className="pulse-dot" /> Live on Sepolia · Zama Protocol
+          <span className="pulse-dot" /> Live on {NET.short} · Zama Protocol
         </div>
         <h1 className="hero-title">
           Hide.
@@ -543,10 +580,10 @@ function Footer() {
   return (
     <footer className="footer">
       Contract{" "}
-      <a href={`https://sepolia.etherscan.io/address/${CONTRACT_ADDRESS}`} target="_blank" rel="noreferrer">
+      <a href={`${EXPLORER}/address/${CONTRACT_ADDRESS}`} target="_blank" rel="noreferrer">
         {CONTRACT_ADDRESS ? `${CONTRACT_ADDRESS.slice(0, 8)}…${CONTRACT_ADDRESS.slice(-4)}` : "—"}
       </a>{" "}
-      on Sepolia · Built with the Zama Protocol
+      on {NET.name} · Built with the Zama Protocol
     </footer>
   );
 }

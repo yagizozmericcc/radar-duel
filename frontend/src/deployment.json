@@ -1,4 +1,10 @@
 {
-  "address": "0xBAbd53156F1F7Aa38495F10354703f9501dcf31F",
-  "blockNumber": 12325763
+  "sepolia": {
+    "address": "0xBAbd53156F1F7Aa38495F10354703f9501dcf31F",
+    "blockNumber": 12325763
+  },
+  "amoy": {
+    "address": "0x6db1131C8d833CA0F167f7B8DBd24a93cA22Abf7",
+    "blockNumber": 55335791
+  }
 }

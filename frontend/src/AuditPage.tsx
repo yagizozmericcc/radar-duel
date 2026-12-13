@@ -1,16 +1,17 @@
+import { NET } from "./network";
 import { useCallback, useEffect, useState } from "react";
 import { Audit, AuditPlayer, Check, Fleet, Strike, auditLink, loadAudit } from "./audit";
 import { CELLS, CONTRACT_ADDRESS, EXPLORER, cellName, errorMessage, hasBit } from "./chain";
-import { IconBack, IconBot, IconCheck, IconClose, IconCopy, IconExternal, IconLock, IconPlay, IconShield, IconSwords } from "./icons";
+import { IconBack, IconBot, IconCheck, IconClose, IconCopy, IconExternal, IconEye, IconLock, IconPlay, IconShield, IconSwords } from "./icons";
 import { Notice } from "./Notice";
 import { STATUS } from "./useGame";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const playerName = (p: AuditPlayer, i: number) => (p.isBot ? "Bot" : `Commander ${i + 1}`);
 
-type Props = { id: bigint; onBack: () => void; onOpen?: () => void; onAudit: (id: bigint) => void };
+type Props = { id: bigint; onBack: () => void; onOpen?: () => void; onAudit: (id: bigint) => void; onWatch: () => void };
 
-export function AuditPage({ id, onBack, onOpen, onAudit }: Props) {
+export function AuditPage({ id, onBack, onOpen, onAudit, onWatch }: Props) {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState<Strike | null>(null);
@@ -50,7 +51,7 @@ export function AuditPage({ id, onBack, onOpen, onAudit }: Props) {
           Game <em>#{id.toString()}</em>
         </h1>
         <p className="audit-lede">
-          Every result below is checked in your browser, straight from Sepolia and the Zama KMS. No server, no trust in either
+          Every result below is checked in your browser, straight from {NET.name} and the Zama KMS. No server, no trust in either
           commander, no trust in this website's game screen.
         </p>
         <div className="audit-actions">
@@ -62,6 +63,9 @@ export function AuditPage({ id, onBack, onOpen, onAudit }: Props) {
               <IconPlay size={14} /> Open game
             </button>
           )}
+          <button className="btn btn-ghost btn-sm" onClick={onWatch}>
+            <IconEye size={14} /> Watch
+          </button>
           <span className="audit-other">
             <input
               placeholder="Game ID"
@@ -95,7 +99,7 @@ export function AuditPage({ id, onBack, onOpen, onAudit }: Props) {
 }
 
 function Loading() {
-  const steps = ["Reading the game from Sepolia", "Collecting every torpedo and its signed result", "Asking the Zama KMS to reveal both fleets"];
+  const steps = [`Reading the game from ${NET.name}`, "Collecting every torpedo and its signed result", "Asking the Zama KMS to reveal both fleets"];
   const [i, setI] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setI((n) => Math.min(n + 1, steps.length - 1)), 1600);
@@ -275,7 +279,7 @@ function Report({ audit, focus, setFocus }: { audit: Audit; focus: Strike | null
           </li>
         </ol>
         <a className="audit-contract" href={`${EXPLORER}/address/${CONTRACT_ADDRESS}`} target="_blank" rel="noreferrer">
-          RadarDuel contract {short(CONTRACT_ADDRESS)} on Sepolia <IconExternal size={13} />
+          RadarDuel contract {short(CONTRACT_ADDRESS)} on {NET.name} <IconExternal size={13} />
         </a>
       </section>
     </>

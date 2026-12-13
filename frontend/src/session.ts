@@ -7,7 +7,8 @@ import {
   Wallet,
   parseEther,
 } from "ethers";
-import { POLL_MS, SEPOLIA_RPC_URL, prepareTx } from "./chain";
+import { POLL_MS, RPC_URL, prepareTx } from "./chain";
+import { NET } from "./network";
 
 /**
  * Game wallet ("session wallet").
@@ -15,15 +16,16 @@ import { POLL_MS, SEPOLIA_RPC_URL, prepareTx } from "./chain";
  * A throwaway key generated in this browser plays the game on the user's behalf, so moves,
  * strike settlements and end-of-turn transactions sign instantly instead of opening a wallet
  * pop-up each time. The user's main wallet only funds it (one confirmation) and receives the
- * leftovers on withdraw. Testnet only: the key lives in localStorage.
+ * leftovers on withdraw. Testnet only: the key lives in localStorage. The same key is used on every
+ * network (same address), each with its own balance.
  */
 
 let provider: JsonRpcProvider | null = null;
-export const sessionProvider = () => (provider ??= new JsonRpcProvider(SEPOLIA_RPC_URL, "sepolia", { staticNetwork: true, pollingInterval: POLL_MS }));
+export const sessionProvider = () => (provider ??= new JsonRpcProvider(RPC_URL, Number(NET.chainId), { staticNetwork: true, pollingInterval: POLL_MS }));
 
 /** Below this balance the game wallet is considered empty and asks for a top-up. */
-export const MIN_BALANCE = parseEther("0.003");
-export const TOP_UPS = ["0.01", "0.03", "0.1"] as const;
+export const MIN_BALANCE = NET.minBalance;
+export const TOP_UPS = NET.topUps;
 
 const keyFor = (owner: string) => `radar-duel:session:${owner.toLowerCase()}`;
 const modeKey = (owner: string) => `radar-duel:mode:${owner.toLowerCase()}`;
@@ -61,7 +63,7 @@ export function loadSession(owner: string): Session {
 
 export const balanceOf = (address: string) => sessionProvider().getBalance(address);
 
-/** Moves `amount` Sepolia ETH from the main wallet into the game wallet (one wallet confirmation). */
+/** Moves `amount` testnet ETH / POL from the main wallet into the game wallet (one wallet confirmation). */
 export async function topUp(main: Signer, to: string, amount: string) {
   const tx = await main.sendTransaction({ to, value: parseEther(amount) });
   await tx.wait();

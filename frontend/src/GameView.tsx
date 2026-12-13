@@ -1,3 +1,4 @@
+import { NET, shareLink } from "./network";
 import { Contract, Signer } from "ethers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BattleEvent } from "./BattleEvent";
@@ -36,7 +37,7 @@ const MODES: { m: Mode; name: string; key: string; icon: JSX.Element }[] = [
 const MAX_ROUNDS = 30;
 
 /**
- * Every move goes through the same pipeline: sign & send → mined on Sepolia → result decrypted.
+ * Every move goes through the same pipeline: sign & send → mined on Sepolia / Amoy → result decrypted.
  * While any step is open the board is locked, because the next move depends on the result.
  */
 type PhaseKind = "sonar" | "torpedo" | "dive" | "end" | "claim" | "fleet";
@@ -62,16 +63,16 @@ const PHASE_TITLE: Record<PhaseKind, string> = {
 const SKIP_AFTER_S = 45;
 
 /** What the hover card says about a cell. */
-type FactTone = "hit" | "decoy" | "miss" | "signal" | "clear" | "pending" | "own" | "base" | "ghost" | "ping";
-type Fact = { tone: FactTone; text: string; note?: string };
+export type FactTone = "hit" | "decoy" | "miss" | "signal" | "clear" | "pending" | "own" | "base" | "ghost" | "ping";
+export type Fact = { tone: FactTone; text: string; note?: string };
 type Cell = CellState & { facts: Fact[] };
 const TURN_TIMEOUT = 300;
 const GAP = 2.4;
 
 type OtherSeat = { address: string; label: string; onSwitch: () => void };
-type Props = { contract: Contract; signer: Signer; account: string; otherSeat?: OtherSeat; id: bigint; onExit: () => void; onAudit?: () => void };
+type Props = { contract: Contract; signer: Signer; account: string; otherSeat?: OtherSeat; id: bigint; onExit: () => void; onAudit?: () => void; onWatch?: () => void };
 
-export function GameView({ contract, signer, account, otherSeat, id, onExit, onAudit }: Props) {
+export function GameView({ contract, signer, account, otherSeat, id, onExit, onAudit, onWatch }: Props) {
   const { game, me, secrets, log, reveal, notice, setNotice, refresh } = useGame(contract, signer, account, id);
   const [mode, setMode] = useState<Mode>("torpedo");
   const [diveFrom, setDiveFrom] = useState<number | null>(null);
@@ -85,6 +86,12 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit, onA
   const { w, h, wide } = useViewport();
   const [logOpen, setLogOpen] = useState(() => window.innerWidth >= 1440);
   const [showResult, setShowResult] = useState(true);
+  const [watchCopied, setWatchCopied] = useState(false);
+  const shareWatch = async () => {
+    await navigator.clipboard.writeText(shareLink("watch", id)).catch(() => {});
+    setWatchCopied(true);
+    setTimeout(() => setWatchCopied(false), 1800);
+  };
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now() / 1000), 1000);
@@ -131,7 +138,7 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit, onA
     try {
       const tx = await fn();
       setAct({ kind, cell, stage: 1 });
-      setBusy("Waiting for the next Sepolia block (~12s)…");
+      setBusy(`Waiting for the next ${NET.short} block (~${NET.blockTime}s)…`);
       await tx.wait();
       await refresh(); // pulls the new state, so the "decrypt" step takes over without a gap
     } catch (e) {
@@ -191,6 +198,11 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit, onA
           ) : (
             <>
               You are not a player in game #{id.toString()}.
+              {onWatch && (
+                <button className="btn btn-primary btn-sm" onClick={onWatch}>
+                  <IconEye size={15} /> Watch as spectator
+                </button>
+              )}
               <button className="btn btn-ghost btn-sm" onClick={onExit}>
                 Back to lobby
               </button>
@@ -343,7 +355,7 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit, onA
     return myTurn ? { text: "Your turn", tone: "go" } : { text: `${enemyName}'s turn`, tone: "wait" };
   })();
 
-  const inviteLink = `${location.origin}${location.pathname}?game=${id}`;
+  const inviteLink = shareLink("game", id);
   const myBasesLeft = 3 - mine.basesLost;
   const enemyBasesLeft = 3 - enemy.basesLost;
   const hovered =
@@ -445,6 +457,9 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit, onA
               ))}
             </span>
           </div>
+          <button className="btn btn-ghost btn-sm" onClick={shareWatch} title="Copy a link anyone can use to watch this game live">
+            <IconEye size={16} /> <span className="hide-narrow">{watchCopied ? "Copied" : "Spectate"}</span>
+          </button>
           {!logOpen && (
             <button className="btn btn-ghost btn-sm" onClick={() => setLogOpen(true)}>
               <IconLog size={16} /> <span className="hide-narrow">Log</span>
@@ -624,7 +639,7 @@ const FLAG: Record<string, JSX.Element> = {
 };
 
 /** Turn indicator: a flat brand tag. Solid yellow when it is your move, outlined while you wait. */
-function TurnBadge({ tone, text, timer = null, small, busy }: { tone: string; text: string; timer?: number | null; small?: boolean; busy?: boolean }) {
+export function TurnBadge({ tone, text, timer = null, small, busy }: { tone: string; text: string; timer?: number | null; small?: boolean; busy?: boolean }) {
   return (
     <div key={tone} className={`turn-badge turn-${tone} ${small ? "turn-small" : ""}`} role="status">
       <span className="turn-flag">{busy ? <span className="spinner" /> : FLAG[tone]}</span>
@@ -684,12 +699,12 @@ function PhaseProgress({ steps, step, text, onSkip }: { steps: string[]; step: n
 }
 
 /** Hover card for a board cell: coordinate, which waters, then one tag per known fact. */
-function CellCard({ cell, side, facts, enemyName }: { cell: number; side: "enemy" | "own"; facts: Fact[]; enemyName: string }) {
+export function CellCard({ cell, side, facts, enemyName, ownName = "Your waters" }: { cell: number; side: "enemy" | "own"; facts: Fact[]; enemyName: string; ownName?: string }) {
   return (
     <div className={`cell-card cell-card-${side}`} role="status">
       <span className="cell-card-id">
         <b>{cellName(cell)}</b>
-        <small>{side === "enemy" ? `${enemyName} waters` : "Your waters"}</small>
+        <small>{side === "enemy" ? `${enemyName} waters` : ownName}</small>
       </span>
       <span className="cell-card-facts">
         {facts.length ? (

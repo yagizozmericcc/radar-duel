@@ -1,6 +1,6 @@
-import { Log, toBeHex, zeroPadValue } from "ethers";
-import { CELLS, CONTRACT_ADDRESS, SECRET_CELL, ZERO_HANDLE, gameContract, hasBit, publicDecrypt } from "./chain";
+import { CELLS, SECRET_CELL, ZERO_HANDLE, gameContract, gameLogs, hasBit, publicDecrypt } from "./chain";
 import { sessionProvider } from "./session";
+import { shareLink } from "./network";
 import { STATUS } from "./useGame";
 
 /**
@@ -14,7 +14,6 @@ import { STATUS } from "./useGame";
  */
 
 export const BOT_ADDRESS = "0x0000000000000000000000000000000000000B07";
-const LOG_CHUNK = 9_000; // stay under the getLogs block-range cap of public RPCs
 
 export type CheckState = "ok" | "fail" | "warn" | "info" | "wait";
 export type Check = { id: string; state: CheckState; title: string; detail: string };
@@ -72,18 +71,6 @@ const popcount = (x: bigint) => {
 const bit = (c: number) => 1n << BigInt(c);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-async function gameLogs(id: bigint, from: number): Promise<Log[]> {
-  const provider = sessionProvider();
-  const latest = await provider.getBlockNumber();
-  const topics = [null, zeroPadValue(toBeHex(id), 32)];
-  const ranges: [number, number][] = [];
-  for (let b = from; b <= latest; b += LOG_CHUNK) ranges.push([b, Math.min(b + LOG_CHUNK - 1, latest)]);
-  const chunks = await Promise.all(
-    ranges.map(([fromBlock, toBlock]) => provider.getLogs({ address: CONTRACT_ADDRESS, fromBlock, toBlock, topics })),
-  );
-  return chunks.flat();
-}
-
 /** Loads everything public about a game. `fleets` is null until the game is finished. */
 export async function loadAudit(id: bigint): Promise<Audit> {
   const contract = gameContract(sessionProvider());
@@ -98,7 +85,7 @@ export async function loadAudit(id: bigint): Promise<Audit> {
   if (status === STATUS.None) throw new Error(`There is no game #${id} on this contract.`);
 
   const startBlock = Number(g.startBlock);
-  const logs = startBlock ? await gameLogs(id, startBlock) : [];
+  const logs = startBlock ? await gameLogs(sessionProvider(), id, startBlock) : [];
 
   // Replay the log in order: rounds, dives and torpedo results.
   const sealedShots: boolean[] = [];
@@ -359,4 +346,4 @@ function verify(a: Audit, rawRound: number) {
   a.checks = checks;
 }
 
-export const auditLink = (id: bigint) => `${location.origin}${location.pathname}?audit=${id}`;
+export const auditLink = (id: bigint) => shareLink("audit", id);

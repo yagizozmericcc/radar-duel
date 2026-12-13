@@ -1,3 +1,4 @@
+import { NET } from "./network";
 import { ReactNode, useEffect, useRef } from "react";
 
 /**
@@ -31,7 +32,7 @@ export function describe(message: string): Described {
   if (/rejected in wallet|user rejected|user denied/i.test(m))
     return { kind: "cancel", label: "Cancelled", body: "You declined in your wallet. Nothing was sent." };
   if (/insufficient funds/i.test(m))
-    return { kind: "warn", label: "Not enough ETH", body: "Top up the wallet that signs your moves, then try again.", detail: m };
+    return { kind: "warn", label: `Not enough ${NET.currency}`, body: "Top up the wallet that signs your moves, then try again.", detail: m };
   if (/retrying/i.test(m)) {
     const [head, ...rest] = m.split(":");
     return { kind: "retry", label: "Retrying", body: `${head.replace(/, retrying$/i, "")}.`, detail: rest.join(":").trim() || undefined };
@@ -41,7 +42,7 @@ export function describe(message: string): Described {
   if (/^FHE init failed/i.test(m))
     return { kind: "error", label: "Encryption offline", body: "The Zama FHE library failed to load. Reload the page.", detail: m.replace(/^FHE init failed:\s*/i, "") };
   if (/network|failed to fetch|timeout|could not coalesce|ECONN|503|502/i.test(m))
-    return { kind: "retry", label: "Network hiccup", body: "Sepolia or the Zama relayer did not answer. Try again in a moment.", detail: m };
+    return { kind: "retry", label: "Network hiccup", body: `${NET.short} or the Zama relayer did not answer. Try again in a moment.`, detail: m };
   if (/out of gas|execution reverted|CALL_EXCEPTION/i.test(m))
     return { kind: "error", label: "Transaction failed", body: "The network rejected this move. Your energy was not spent.", detail: m };
   return { kind: "error", label: "Something went wrong", body: m };

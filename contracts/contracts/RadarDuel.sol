@@ -2,7 +2,26 @@
 pragma solidity ^0.8.24;
 
 import {FHE, ebool, euint8, euint64, externalEuint8} from "@fhevm/solidity/lib/FHE.sol";
-import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {ZamaConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {CoprocessorConfig} from "@fhevm/solidity/lib/Impl.sol";
+
+/// @notice Points FHE at Zama's host contracts for the current chain: Ethereum Sepolia via the
+///         library, and Polygon Amoy (80002) with the addresses published in fhevm-solidity 0.13.
+abstract contract RadarDuelConfig {
+    constructor() {
+        if (block.chainid == 80002) {
+            FHE.setCoprocessor(
+                CoprocessorConfig({
+                    ACLAddress: 0xD99Cb9Fc3c42c87f2A4A12e8Fd60318d6bDdf985,
+                    CoprocessorAddress: 0x89420269f61e4db00545cd99da0aEcA7fF0912f9,
+                    KMSVerifierAddress: 0xCD1D89E311bce4C8DEa9a0857a0c9A4E153D4041
+                })
+            );
+        } else {
+            FHE.setCoprocessor(ZamaConfig.getEthereumCoprocessorConfig());
+        }
+    }
+}
 
 /// @title Radar Duel
 /// @notice A two-player hidden-information strategy game on a 6x6 grid.
@@ -14,7 +33,7 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///         - Dive (2 energy, 2 per game): secretly relocates one of your own bases.
 ///         The first commander to destroy every enemy base wins.
 /// @dev Boards are stored as 36-bit masks inside a euint64 (bit i = row * 6 + col).
-contract RadarDuel is ZamaEthereumConfig {
+contract RadarDuel is RadarDuelConfig {
     // ---------------------------------------------------------------------------------------------
     // Rules
     // ---------------------------------------------------------------------------------------------

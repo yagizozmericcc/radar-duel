@@ -8,7 +8,7 @@ const RESULT = { hit: "Hit", miss: "Miss", decoy: "Decoy" } as const;
  * One battle event as a structured line: who · what · where · outcome.
  * `ticker` is the single headline under the turn badge, `log` is a compact row in the battle log.
  */
-export function BattleEvent({ e, variant }: { e: LogEntry; variant: "ticker" | "log" }) {
+export function BattleEvent({ e, variant, spectator }: { e: LogEntry; variant: "ticker" | "log"; spectator?: boolean }) {
   if (e.kind === "turn" || e.kind === "over") {
     const mine = e.actor === "You";
     return (
@@ -47,7 +47,7 @@ export function BattleEvent({ e, variant }: { e: LogEntry; variant: "ticker" | "
       )}
       {e.kind === "sonar" && (
         <span className="ev-hidden">
-          <IconLock size={11} strokeWidth={2.4} /> {side === "me" ? "result only you see" : "result hidden"}
+          <IconLock size={11} strokeWidth={2.4} /> {side === "me" && !spectator ? "result only you see" : "result hidden"}
         </span>
       )}
       {e.result && (

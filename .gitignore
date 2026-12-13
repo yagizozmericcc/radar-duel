@@ -5,3 +5,6 @@ node_modules
 .env.*
 .wrangler
 *.tsbuildinfo
+
+# private notes, never published
+docs/video-script.md

@@ -1,0 +1,37 @@
+---
+title: Networks
+---
+
+import Shot from '@site/src/components/Shot';
+
+# Networks: Sepolia and Polygon Amoy
+
+Zama's FHEVM testnet runs on two host chains that share one relayer, one KMS and one gateway. Radar Duel is deployed on both. **Ethereum Sepolia is the primary network**; **Polygon Amoy** is the fast lane, with blocks every ~1 s instead of ~12 s.
+
+<Shot src="network-menu.jpg" caption="Click the Zama FHE chip in the top bar to switch networks. Each network has its own games and its own game-wallet balance." />
+
+| | Ethereum Sepolia | Polygon Amoy |
+|---|---|---|
+| Contract | [`0xBAbd…f31F`](https://sepolia.etherscan.io/address/0xBAbd53156F1F7Aa38495F10354703f9501dcf31F) | [`0x6db1…Abf7`](https://amoy.polygonscan.com/address/0x6db1131C8d833CA0F167f7B8DBd24a93cA22Abf7) |
+| Block time | ~12 s | **~1 s** |
+| Transaction sent → mined | ~12 s or more | **1–2.7 s** |
+| KMS decryption of a strike | 4–7 s | 4.5–6.7 s (same KMS) |
+| Currency | ETH | POL |
+| Cost of a full game vs the bot | about 0.01 ETH | about 1–1.5 POL |
+| Links | `/?watch=3` | `/?watch=1&net=amoy` |
+
+Amoy numbers were measured through the game's own browser code (game wallet, encryption, fee policy).
+
+## How switching works
+
+- **One contract, two chains.** `RadarDuelConfig` picks Zama's host contracts by `block.chainid`: the library's Ethereum config on Sepolia, and the Amoy addresses published in fhevm-solidity 0.13 on chain 80002. The game logic is identical.
+- **The choice is remembered** per browser, and links carry it (`&net=amoy`).
+- **The wallet follows.** If the wallet is on the other chain the app asks it to switch, adds the network if it is missing, and switching the wallet by hand moves the app along.
+- **Reads never depend on the wallet's RPC.** Estimates, fees, receipts and game state go through a public RPC; the wallet only signs and broadcasts.
+
+<Shot src="amoy-watch.jpg" caption="A bot game on Polygon Amoy, watched live: the same game, on a chain with one-second blocks." />
+
+:::caution[Amoy costs and wallets]
+- Gas on Amoy is ~60 gwei (30 gwei base fee + ~30 gwei tip), so a turn costs ~0.13 POL. Keep about 1 POL for a full game; the [Polygon faucet](https://faucet.polygon.technology) gives test POL.
+- MetaMask's built-in Amoy RPC (`rpc-amoy.polygon.technology`) was retired. If your wallet can't reach Amoy, set its RPC to `https://polygon-amoy-bor-rpc.publicnode.com`. The game detects this and tells you.
+:::

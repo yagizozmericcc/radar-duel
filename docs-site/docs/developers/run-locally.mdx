@@ -1,0 +1,48 @@
+---
+title: Run it locally
+---
+
+# Run it locally
+
+## Contracts
+
+```bash
+cd contracts
+npm install
+npx hardhat test                       # mock FHEVM: 11 passing
+
+npx hardhat vars set MNEMONIC          # a funded Sepolia account
+npm run deploy:sepolia
+npx hardhat --network sepolia radar:smoke --turns 3   # live end-to-end game
+
+npx hardhat vars set PRIVATE_KEY       # a funded Amoy account
+npm run deploy:amoy -- --deploy        # writes deployments/amoy/RadarDuel.json
+```
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev      # syncs the ABI, both addresses and the relayer SDK bundle, then starts Vite
+```
+
+Open `http://localhost:5173` (Sepolia) or `http://localhost:5173/?net=amoy`.
+
+| Variable | Default |
+|---|---|
+| `VITE_CONTRACT_ADDRESS` | Sepolia address in `src/deployment.json` |
+| `VITE_SEPOLIA_RPC_URL` | `https://ethereum-sepolia-rpc.publicnode.com` |
+| `VITE_AMOY_CONTRACT_ADDRESS` | Amoy address in `src/deployment.json` |
+| `VITE_AMOY_RPC_URL` | `https://polygon-amoy-bor-rpc.publicnode.com` |
+
+`npm run build` produces a static site in `frontend/dist`; `npm run deploy` publishes it to Cloudflare Workers.
+
+## These docs
+
+```bash
+cd docs-site
+npm install
+npm start        # http://localhost:3000
+npm run build    # static site in docs-site/build
+```

@@ -1,0 +1,49 @@
+---
+title: Quick start
+---
+
+import Shot from '@site/src/components/Shot';
+
+# Quick start
+
+From a fresh browser to your first torpedo in about five minutes.
+
+## 1. Connect a wallet
+
+Open [the game](https://radar-duel.yeo-studio.workers.dev) and press **Connect wallet**. Any EIP-1193 wallet works (MetaMask, Rabby…). The app switches the wallet to the right network, and adds the network if the wallet doesn't know it.
+
+<Shot src="intro.jpg" caption="The landing page. The yellow chip in the top bar shows the active network." />
+
+You need testnet funds: about **0.05 Sepolia ETH**, or about **1 POL** on Polygon Amoy for a full game.
+
+## 2. Turn on instant moves (optional, recommended)
+
+A game is a dozen transactions. Instead of a wallet pop-up for each, load a **game wallet** once. It is a throwaway key that lives in this browser and signs moves instantly. Leftovers can be withdrawn at any time.
+
+<Shot src="fund.jpg" caption="One confirmation funds the game wallet; after that, sonar, torpedoes and end of turn sign with no pop-ups." />
+
+Prefer to confirm every move yourself? Pick **Play with my main wallet instead**.
+
+## 3. Choose a mode
+
+<Shot src="lobby.jpg" caption="The command deck: play the bot, create or join a duel, or watch any game by its ID." />
+
+- **Play vs Bot**: one wallet is enough. The bot plays inside the contract.
+- **Create a duel**: hide your fleet, then send the invite link to a friend.
+- **Watch a game**: follow any match live, with no wallet.
+
+## 4. Hide your fleet
+
+Click 3 cells for your **bases** and 1 for your **decoy**, or press **Random**. The coach on the left rates each cell as you hover it, and illustrates what leaves your browser: ciphertext only.
+
+<Shot src="placement.jpg" caption="Placement. The stepper tracks bases, decoy and encryption; positions are encrypted in the browser before anything is sent onchain." />
+
+## 5. Play your turn
+
+<Shot src="game.jpg" caption="Your turn: energy on the left, actions in the dock, the move pipeline (Send → Onchain → Decrypt) in the middle, the battle log on the right." />
+
+1. Select **Sonar** (1 energy) and click an enemy cell to scan the 3×3 area around it.
+2. Select **Torpedo** (2 energy) and click a cell to fire.
+3. Press **End turn** (or `E`). Against the bot, it fires back in the same transaction.
+
+When the game ends, press **Verify fair play** to replay the whole game against the revealed fleets.

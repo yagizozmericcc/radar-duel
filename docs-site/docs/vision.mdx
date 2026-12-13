@@ -1,0 +1,57 @@
+---
+title: Vision & roadmap
+---
+
+import {Cards, Card} from '@site/src/components/Cards';
+
+# Vision & roadmap
+
+Radar Duel is a small game with a big claim: **onchain games can have real secrets.** The roadmap below grows it along three lines, each one something only confidential computation makes possible.
+
+```mermaid
+timeline
+  title Where Radar Duel goes next
+  Now : 1v1 and vs-bot on Sepolia and Amoy : Proof of fair play : Spectator mode
+  Next : Turn bundles (one transaction per turn) : Smarter bots : Replays you can share
+  Later : Confidential stakes : Ranked seasons with sealed ratings : New encrypted weapons
+  Beyond : Mainnet tournaments : Fleet battles with 3+ players
+```
+
+## 1. Make every turn feel instant
+
+Today a turn is several transactions (sonar, torpedo, settlement, end turn), and the KMS round-trip dominates the wait.
+
+<Cards>
+  <Card icon="📦" title="Turn bundles" yellow>Queue sonar + torpedo + end turn in the browser and submit them as one transaction: one signature and one block per turn. A full turn stays well inside the 20M HCU per-transaction budget.</Card>
+  <Card icon="⛽" title="Sponsored moves">Replace the browser game wallet with account-abstraction session keys and a paymaster, so new players need no testnet funds at all.</Card>
+  <Card icon="⚡" title="Optimistic UI">Animate the torpedo the moment it is sent and settle the verdict when the KMS signature lands; the outcome is already fixed onchain.</Card>
+</Cards>
+
+## 2. Deeper strategy, still fully hidden
+
+The 36-bit board fits in a `euint64` with room to spare, and every new rule is a few bitwise FHE operations.
+
+| Idea | How FHE makes it work |
+|---|---|
+| **8×8 seas** | 64 cells fill a `euint64` exactly; same operations, bigger fog of war |
+| **Multi-cell ships** | A ship is a shape mask; "sunk" is `(ship & ~hits) == 0`, computed without revealing the shape |
+| **Jammer** | The next enemy sonar answer is XOR-ed with an encrypted random bit: the pinger can't tell real signal from noise |
+| **Mines** | A hidden cell that damages the attacker; the trigger is an encrypted comparison, revealed only when hit |
+| **Recon drone** | Returns *how many* signals are in a row (encrypted popcount) instead of yes/no, at a higher energy cost |
+| **Hunter bot** | Uses public hit history to hunt around confirmed hits, still with encrypted aim, so it gets stronger but stays unpredictable |
+
+## 3. Stakes, ranks and an audience
+
+<Cards>
+  <Card icon="🔒" title="Confidential stakes">Wager a confidential token (ERC-7984): opponents agree on a hidden stake, the winner takes the pot, and nobody else sees the amount.</Card>
+  <Card icon="🏆" title="Sealed ratings">Ranked seasons where ratings stay encrypted; matchmaking compares them under FHE, so nobody can snipe weak players.</Card>
+  <Card icon="🎬" title="Shareable replays">The audit page already rebuilds a whole game from public data. Turn it into a cinematic replay with a link card for social feeds.</Card>
+  <Card icon="📺" title="Tournaments">Brackets on a contract, every match spectatable live, every result verifiable with one link.</Card>
+</Cards>
+
+## Engineering next steps
+
+- **Move to `@zama-fhe/sdk`.** The relayer SDK the frontend uses was deprecated on 6 Nov 2026; the new SDK also ships presets for Polygon Amoy and Polygon PoS.
+- **Upgrade to fhevm-solidity 0.13** and drop the hand-written Amoy host config.
+- **Mainnets.** FHEVM 0.13 publishes host contracts for Ethereum (chain 1) and Polygon PoS (chain 137): the same contract can run with real stakes.
+- **Verify the contracts** on Etherscan and PolygonScan so the [proof of fair play](/docs/fhe/fair-play) links straight to readable source.

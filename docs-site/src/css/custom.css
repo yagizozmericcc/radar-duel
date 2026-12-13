@@ -1,0 +1,160 @@
+/* Radar Duel brand: Zama yellow on deep navy, the same palette as the game. */
+:root {
+  --rd-yellow: #ffd208;
+  --rd-ink: #0b0b0b;
+  --rd-bg: #02060c;
+  --rd-panel: #07131d;
+  --rd-stroke: rgba(140, 220, 255, 0.16);
+  --rd-green: #3ee6a8;
+  --rd-red: #ff4d6a;
+  --rd-dim: #8ba6b5;
+  --ifm-font-family-base: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ifm-heading-font-family: 'Chakra Petch', 'Inter', system-ui, sans-serif;
+  --ifm-code-font-size: 92%;
+}
+[data-theme='dark'] {
+  --ifm-color-primary: #ffd208;
+  --ifm-color-primary-dark: #e6bd07;
+  --ifm-color-primary-darker: #d9b307;
+  --ifm-color-primary-darkest: #b39306;
+  --ifm-color-primary-light: #ffd726;
+  --ifm-color-primary-lighter: #ffda36;
+  --ifm-color-primary-lightest: #ffe366;
+  --ifm-background-color: var(--rd-bg);
+  --ifm-background-surface-color: #050d15;
+  --ifm-navbar-background-color: rgba(2, 6, 12, 0.85);
+  --ifm-footer-background-color: #01040a;
+  --ifm-font-color-base: #e7f4fa;
+  --ifm-color-emphasis-300: rgba(140, 220, 255, 0.18);
+  --ifm-toc-border-color: var(--rd-stroke);
+  --ifm-hr-border-color: var(--rd-stroke);
+  --ifm-table-border-color: var(--rd-stroke);
+  --ifm-table-stripe-background: rgba(140, 220, 255, 0.03);
+  --ifm-code-background: rgba(140, 220, 255, 0.08);
+  --docusaurus-highlighted-code-line-bg: rgba(255, 210, 8, 0.12);
+  --ifm-menu-color-background-active: rgba(255, 210, 8, 0.1);
+}
+.navbar {
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rd-stroke);
+}
+.navbar__title {
+  font-family: var(--ifm-heading-font-family);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.navbar-play {
+  background: var(--rd-yellow);
+  color: var(--rd-ink) !important;
+  border-radius: 6px;
+  font-weight: 700;
+  margin-left: 8px;
+  padding: 6px 14px !important;
+}
+.navbar-play:hover {
+  filter: brightness(1.08);
+}
+.navbar-play svg {
+  display: none;
+}
+h1, h2, h3 {
+  letter-spacing: 0.01em;
+}
+.markdown h1 {
+  text-transform: uppercase;
+}
+.markdown h2 {
+  border-top: 1px solid var(--rd-stroke);
+  padding-top: 1.4rem;
+  margin-top: 2.2rem;
+}
+.markdown h1 + p, .markdown h1 + div + p {
+  font-size: 1.1rem;
+  color: #c6dbe5;
+}
+
+/* screenshots */
+.shot {
+  margin: 1.4rem 0 1.8rem;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--rd-stroke);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 210, 8, 0.05);
+}
+.shot figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.86rem;
+  color: var(--rd-dim);
+  text-align: center;
+}
+.shot-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+@media (max-width: 900px) {
+  .shot-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* cards & callouts */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin: 1.4rem 0 2rem;
+}
+.card-rd {
+  border: 1px solid var(--rd-stroke);
+  background: linear-gradient(180deg, rgba(10, 26, 38, 0.9), rgba(5, 14, 22, 0.9));
+  border-radius: 10px;
+  padding: 16px 16px 14px;
+}
+.card-rd .card-icon {
+  font-size: 22px;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+.card-rd b {
+  display: block;
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.02rem;
+  margin-bottom: 4px;
+}
+.card-rd span {
+  color: var(--rd-dim);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.card-rd.yellow {
+  border-color: rgba(255, 210, 8, 0.45);
+}
+.steps {
+  counter-reset: step;
+}
+.pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.pill.hidden { background: rgba(255, 210, 8, 0.15); color: var(--rd-yellow); }
+.pill.public { background: rgba(62, 230, 168, 0.13); color: var(--rd-green); }
+.pill.owner { background: rgba(79, 216, 255, 0.13); color: #4fd8ff; }
+.pill.red { background: rgba(255, 77, 106, 0.14); color: var(--rd-red); }
+.docusaurus-mermaid-container {
+  margin: 1.2rem 0 1.8rem;
+  padding: 18px;
+  border: 1px solid var(--rd-stroke);
+  border-radius: 10px;
+  background: rgba(7, 19, 29, 0.6);
+}

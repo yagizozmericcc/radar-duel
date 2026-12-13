@@ -1,0 +1,43 @@
+---
+title: Rules
+---
+
+# Rules
+
+Two commanders, two 6×6 seas, three hidden bases each.
+
+## Setup
+
+Hide **3 bases** and **1 decoy** on distinct cells. Everything is encrypted in your browser with `createEncryptedInput().add8()` before it is sent, and the contract only stores ciphertext.
+
+## Energy and actions
+
+You gain **+2 energy** at the start of every turn, up to **5**. Spend it on any mix of actions, or save it for a combo turn.
+
+| Action | Cost | What it does | Who learns what |
+|---|---|---|---|
+| 🛰️ **Sonar** | 1 | Is there a signal (base *or* decoy) in this 3×3 area? | Everyone sees **where** you pinged. Only **you** can decrypt the answer. |
+| 🎯 **Torpedo** | 2 | Strikes one cell. | The result (hit, miss, decoy) is decrypted **publicly** by the Zama KMS and verified onchain. |
+| 🌊 **Dive** | 2 (2 per game) | Secretly moves one of your bases. | Everyone sees **that** you dived. Nobody sees from where or to where. An invalid dive does nothing, silently. |
+
+## Winning
+
+- Destroy all **3 enemy bases**.
+- After **30 rounds**, whoever lost fewer bases wins (equal losses is a draw).
+- In a duel, if your opponent is idle for **5 minutes**, you can claim the win.
+
+## Strategy notes
+
+```mermaid
+flowchart LR
+  A["Sonar ping<br/>(1 energy)"] -->|signal| B["Narrow it down<br/>ping a neighbour"]
+  A -->|clear| C["Cross out 9 cells"]
+  B --> D["Torpedo<br/>(2 energy)"]
+  D -->|decoy| E["Wasted shot:<br/>the decoy answers sonar too"]
+  D -->|hit| F["Base destroyed"]
+  B -.->|"they saw you ping twice"| G["Opponent dives away"]
+```
+
+- **Your scans are public.** Pinging the same area twice tells the opponent you found something, and they may dive.
+- **The decoy answers sonar like a base.** Place it where a careful opponent will spend torpedoes.
+- **Banking energy pays off.** Sonar + Torpedo + Torpedo in one turn (5 energy) can find and finish a base before it escapes, but every turn you wait gives the enemy time to find you.

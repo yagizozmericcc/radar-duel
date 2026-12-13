@@ -7,6 +7,7 @@ Built for the **Zama Developer Program, Season 5: Confidential Gaming**.
 | | |
 |---|---|
 | **Play** | https://radar-duel.yeo-studio.workers.dev |
+| **Docs** | https://radar-duel-docs.yeo-studio.workers.dev (screenshots, diagrams, roadmap) |
 | **Video (3 min)** | _TODO: video URL_ |
 | **Networks** | **Ethereum Sepolia** (primary), plus **Polygon Amoy** as a fast lane with ~1 s blocks. Switch in the top bar. |
 | **Contract (Sepolia)** | `RadarDuel` at [`0xBAbd53156F1F7Aa38495F10354703f9501dcf31F`](https://sepolia.etherscan.io/address/0xBAbd53156F1F7Aa38495F10354703f9501dcf31F) |
@@ -144,6 +145,7 @@ frontend/                         Vite + React 18 + ethers v6 + @zama-fhe/relaye
   src/audit.ts, AuditPage.tsx     Proof of fair play: replays any game against the revealed fleets
   src/SpectatorView.tsx           spectator mode: live read-only view of any game
   src/three/                      3D scene: ocean, boards, ships, effects, camera rig
+docs-site/                        Docusaurus documentation with screenshots and diagrams (npm start)
 tutorial/                         Remotion project for the 56 s how-to-play video on the home screen
                                   (npm run build renders it into frontend/public/tutorial/)
 ```

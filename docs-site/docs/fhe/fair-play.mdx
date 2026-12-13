@@ -1,0 +1,42 @@
+---
+title: Proof of fair play
+---
+
+import Shot from '@site/src/components/Shot';
+
+# Proof of fair play
+
+When a game ends, both fleets become publicly decryptable. `?audit=<game id>` turns that into a report anyone can check, in their own browser, without a wallet and without trusting the game's frontend.
+
+<Shot src="audit.jpg" caption="Game #3 on Sepolia: four checks passed. Both boards are revealed, and every torpedo is replayed against them." />
+
+## What it checks
+
+| Check | How |
+|---|---|
+| Every torpedo result is KMS-signed | `StrikeResolved` is only emitted after `FHE.checkSignatures` accepted the KMS proof |
+| Results match the revealed fleets | Each torpedo is replayed against the initial placement. Decoy hits and "fleet destroyed" are always exact; a hit after a silent dive is covered by the signature only, since the moved layout stays private |
+| Fleets placed by the rules | 3 distinct on-grid bases and 1 decoy per side |
+| Fleets only changed by hits and dives | Final fleet = initial minus destroyed bases (same count after a dive) |
+| The right commander won | The last strike sank the loser's whole fleet |
+| The bot aimed fairly | Every bot shot was sealed (`255`) before landing, and no cell was hit twice |
+
+Sonar answers are never revealed, not even here: that information belongs to the commander who pinged.
+
+## How it works
+
+```mermaid
+flowchart LR
+  L["Event log<br/>TorpedoFired · StrikeResolved<br/>Dived · SonarPing"] --> R["Replay in the browser"]
+  F["Revealed fleets<br/>(KMS public decryption)"] --> R
+  G["Game state<br/>getGame · getPlayer"] --> R
+  R --> V{"All checks pass?"}
+  V -->|yes| OK["Fair game, verified"]
+  V -->|no| X["Exactly which check failed, and on which shot"]
+```
+
+Nothing is computed on a server. The page reads the chain through a public RPC and asks the Zama KMS for the revealed boards, so a reviewer can open it from any machine.
+
+:::tip[Try it]
+Open [game #3's report](https://radar-duel.yeo-studio.workers.dev/?audit=3): a 1v1 duel where one torpedo hit, one hit a decoy, and the other side dived.
+:::

@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers static assets: serves the Docusaurus build (npm run build -> build).
+  "name": "radar-duel-docs",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./build",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

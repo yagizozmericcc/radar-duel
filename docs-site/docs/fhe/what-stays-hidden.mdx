@@ -1,0 +1,77 @@
+---
+title: What stays hidden
+---
+
+# What stays hidden
+
+Every secret in Radar Duel lives onchain as an FHE ciphertext. The contract computes on it and reveals exactly one fact per action, and only to whoever is allowed to see it.
+
+## The visibility map
+
+| Secret | Who can read it | What breaks if it is public |
+|---|---|---|
+| Base and decoy positions | <span className="pill owner">owner</span> user decryption | Every torpedo hits, and the game ends in 3 turns |
+| Sonar answer | <span className="pill owner">owner</span> only the player who pinged | The opponent learns what you know and dives away |
+| Dive destination | <span className="pill owner">owner</span> | Escaping is pointless if everyone sees where you went |
+| Bot fleet | <span className="pill hidden">nobody</span> onchain FHE randomness | The player reads the bot's board from storage |
+| Bot's aim | <span className="pill hidden">nobody</span> until the torpedo lands | The player predicts the next shot and dives |
+| Torpedo result | <span className="pill public">public</span> KMS-signed | (public on purpose: it is the game's scoreboard) |
+
+**Public on purpose:** where you pinged (not the answer), torpedo results, the fact that you dived (not where), and energy.
+
+:::info[Why not commit-reveal?]
+A contract cannot answer "is anything in this 3×3 area?" on a committed board without opening it, and it cannot move a committed base without revealing the commitment. FHE does both on hidden state.
+:::
+
+## How a board is stored
+
+Each fleet is a **36-bit mask inside a `euint64`**: bit *i* is set when cell *i* holds a base. Sonar, torpedoes and dives are bitwise operations on that mask.
+
+```mermaid
+flowchart TB
+  P["🧭 Your cells<br/>B2 · D5 · E2 + decoy C4"] --> E["🔐 Browser encrypts<br/>createEncryptedInput().add8() × 4"]
+  E -->|"handles + input proof"| C["⚙️ RadarDuel<br/>FHE.shl(1, cell) · FHE.or"]
+  C --> M[("bases: euint64<br/>decoy: euint64")]
+  M -->|"FHE.allow(owner)"| U["👁️ Only you<br/>decrypt your board"]
+```
+
+## Three kinds of reads
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant C as RadarDuel
+  participant K as Zama KMS / relayer
+  Note over B,K: Private read (your fleet, your sonar answer)
+  B->>C: sonar(gameId, C3)
+  C->>C: (bases | decoy) & area(C3) != 0 → ebool
+  C->>C: FHE.allow(result, you)
+  B->>K: userDecrypt (EIP-712 signed once a week)
+  K-->>B: signal / clear, re-encrypted for you only
+  Note over B,K: Public, verified read (torpedo)
+  B->>C: torpedo(gameId, D3)
+  C->>C: hit, decoyHit, fleetDestroyed → makePubliclyDecryptable
+  B->>K: publicDecrypt(handles)
+  K-->>B: cleartexts + threshold signature
+  B->>C: resolveStrike(cleartexts, proof)
+  C->>C: FHE.checkSignatures → apply result
+```
+
+1. **Encrypt in the browser.** Fleet and dive cells never leave the browser in clear.
+2. **Private reads.** Your fleet and your sonar answers use **user decryption**: one EIP-712 signature per week authorizes the browser, and the contract only calls `FHE.allow` for you.
+3. **Public, verified reads.** Torpedo results are decrypted by the KMS; `resolveStrike` accepts them only with a valid threshold signature, so a forged result reverts.
+
+## The bot's encrypted aim
+
+The bot picks a uniformly random cell it has not struck yet, **inside FHE**. `TorpedoFired` carries `255` ("sealed"), and the real cell is decrypted together with the result.
+
+```mermaid
+flowchart TD
+  R["FHE.randEuint16() % openCells"] --> S["r-th open cell<br/>= r + #{j : sⱼ − j ≤ r}"]
+  S --> T["encrypted target"]
+  T --> H["hit / decoy / destroyed<br/>computed under FHE"]
+  H --> D["KMS decrypts result + cell<br/>after the shot has landed"]
+```
+
+The rank trick costs one encrypted comparison per **struck** cell rather than per open cell: about 1.2M HCU for the first bot shot and ~5M for the thirtieth, well under the 20M per-transaction limit.

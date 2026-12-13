@@ -1,0 +1,39 @@
+---
+sidebar_position: 1
+title: What is Radar Duel?
+slug: /
+---
+
+import Shot from '@site/src/components/Shot';
+import {Cards, Card} from '@site/src/components/Cards';
+
+# Radar Duel
+
+A turn-based naval duel where **both fleets stay encrypted onchain**. The smart contract referees every sonar ping, torpedo and escape with Zama's fully homomorphic encryption (FHE), and never sees the board.
+
+<Shot src="game.jpg" caption="A live game on Sepolia: your fleet (right) is decrypted only in your browser. The enemy waters show where you pinged (green: clear, amber: signal) and where you fired." />
+
+## Why it needs FHE
+
+Hidden-information games are hard to put onchain: anything a contract stores is public. Commit-reveal schemes only hide positions until someone has to prove a result, and a trusted server defeats the point. With FHE the contract computes on ciphertexts:
+
+<Cards>
+  <Card icon="🛰️" title="Sonar without leaks" yellow>"Is anything in this 3×3 area?" is answered under encryption. Only the player who pinged can decrypt the answer.</Card>
+  <Card icon="🎯" title="Verified torpedoes">Hit, miss or decoy is decrypted by the Zama KMS and checked onchain. Nobody can lie about a result.</Card>
+  <Card icon="🌊" title="Secret dives">A base moves to a new cell without revealing where, and an invalid dive silently does nothing.</Card>
+  <Card icon="🤖" title="A bot that can't cheat">The bot's fleet and its aim come from onchain FHE randomness. Not even the deployer knows them.</Card>
+</Cards>
+
+## Try it
+
+| | |
+|---|---|
+| **Play** | [radar-duel.yeo-studio.workers.dev](https://radar-duel.yeo-studio.workers.dev) |
+| **Watch a game** | `/?watch=<game id>`, no wallet needed ([spectator mode](/docs/fhe/spectators)) |
+| **Verify a game** | `/?audit=<game id>`, replays every shot ([proof of fair play](/docs/fhe/fair-play)) |
+| **Networks** | Ethereum Sepolia (primary) and Polygon Amoy, ~1 s blocks ([details](/docs/networks)) |
+| **Modes** | Versus an onchain bot, or a 1v1 duel through an invite link |
+
+:::tip[Five-minute path]
+Read the [quick start](/docs/play/quick-start), play one game against the bot, then press **Verify fair play** at the end.
+:::

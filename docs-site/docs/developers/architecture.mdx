@@ -1,0 +1,82 @@
+---
+title: Architecture
+---
+
+# Architecture
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser (React + three.js)"]
+    UI["Game UI<br/>3D boards, dock, battle log"]
+    GW["Game wallet<br/>session key, serialized nonces"]
+    SDK["Zama relayer SDK<br/>encrypt · userDecrypt · publicDecrypt"]
+    AUD["Audit & spectator<br/>read-only replays"]
+  end
+  subgraph Chain["Ethereum Sepolia / Polygon Amoy"]
+    RD["RadarDuel.sol<br/>encrypted boards, bot, referee"]
+    HOST["Zama host contracts<br/>ACL · FHEVM executor · KMS verifier"]
+  end
+  subgraph Zama["Zama off-chain"]
+    COP["Coprocessors<br/>run the FHE ops"]
+    KMS["KMS threshold network<br/>decrypts, signs"]
+    REL["Relayer"]
+  end
+  UI --> GW --> RD
+  UI --> SDK --> REL --> KMS
+  RD --> HOST --> COP
+  AUD --> RD
+  AUD --> REL
+```
+
+## Repository layout
+
+```text
+contracts/                        Hardhat + @fhevm/solidity
+  contracts/RadarDuel.sol         game logic; each board is a 36-bit mask in a euint64
+  test/RadarDuel.ts               11 tests: PvP game, bot game, encrypted bot aim, dives, HCU limits
+  tasks/RadarDuel.ts              radar:smoke, a live end-to-end game on Sepolia
+  scripts/deploy-amoy.cjs         deploys to Polygon Amoy
+frontend/                         Vite + React 18 + ethers v6 + @zama-fhe/relayer-sdk
+  src/network.ts                  Sepolia / Amoy settings and switching
+  src/chain.ts                    contract, FHE encrypt/decrypt, gas and fee handling
+  src/session.ts                  game wallet: create, fund, withdraw
+  src/useGame.ts                  polling, user decryption, strike settlement, battle log
+  src/audit.ts, AuditPage.tsx     proof of fair play
+  src/SpectatorView.tsx           spectator mode
+  src/three/                      3D scene: ocean, boards, ships, effects
+```
+
+## Contract API
+
+| Function | Who | What |
+|---|---|---|
+| `createGame(vsBot, b0, b1, b2, d, proof)` | player | Encrypted fleet in, game out. With `vsBot`, the bot's fleet is drawn with FHE randomness in the same transaction |
+| `joinGame(id, b0, b1, b2, d, proof)` | second player | Joins a waiting duel |
+| `sonar(id, center)` | player on turn | Encrypted 3×3 query; answer allowed to the caller only |
+| `torpedo(id, cell)` | player on turn | Encrypted strike; result made publicly decryptable |
+| `dive(id, from, to, proof)` | player on turn | Encrypted move of one base; invalid dives are no-ops |
+| `endTurn(id)` | player on turn | Passes the turn; against the bot, the bot fires with encrypted aim |
+| `resolveStrike(id, cleartexts, proof)` | anyone | Applies a KMS-signed strike result after `FHE.checkSignatures` |
+| `claimTimeout(id)` | waiting player | Wins a duel after 5 minutes of opponent inactivity |
+
+Events: `GameCreated`, `GameStarted`, `TurnStarted`, `SonarPing`, `TorpedoFired`, `StrikeResolved`, `Dived`, `GameOver`. Every event has `gameId` as its first indexed topic, so one `getLogs` call returns a whole game.
+
+## Cost per action
+
+HCU from the test suite (limit: 20M per transaction); gas measured live.
+
+| Action | HCU | Gas (Sepolia) | Gas (Amoy) |
+|---|---|---|---|
+| Create vs bot | 6.8M | ~3.42M | ~1.75M |
+| Sonar | 0.15M | ~0.62M | ~0.33M |
+| Torpedo | 0.39M | ~1.26M | ~0.51M |
+| Settle a strike | n/a | ~0.38M | ~0.47M |
+| End turn (bot fires back) | 1.2M → ~5M | ~1.95M | ~0.75M |
+| Dive | 0.94M | ~0.81M | n/a |
+
+## Running reliably on public testnets
+
+- **Gas padding:** FHE gas varies slightly between blocks, so every transaction gets the estimate +30%; unused gas is refunded.
+- **Fee policy per network:** Sepolia pays at least 0.2 gwei tip so moves land in the next block; Polygon rejects tips under 25 gwei.
+- **ACL propagation:** permissions reach Zama's gateway a few seconds after the block, so decryption retries quietly before surfacing an error.
+- **One settlement per strike:** a browser-wide lock stops two tabs from submitting the same `resolveStrike`.

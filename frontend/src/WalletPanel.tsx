@@ -1,5 +1,6 @@
 import { formatEther } from "ethers";
 import { useState } from "react";
+import { Notice } from "./Notice";
 import { IconBolt, IconClose, IconCopy, IconLock } from "./icons";
 import { PlayMode, Session, TOP_UPS } from "./session";
 
@@ -154,11 +155,16 @@ export function FundCard({ address, busy, onTopUp, onUseMain }: { address: strin
 
 export function LowFundsBanner({ onOpen }: { onOpen: () => void }) {
   return (
-    <div className="toast toast-warn toast-top">
-      <span>Game wallet is almost empty. Moves will fail until you top it up.</span>
-      <button className="btn btn-primary btn-sm" onClick={onOpen}>
-        Top up
-      </button>
-    </div>
+    <Notice
+      kind="warn"
+      label="Game wallet almost empty"
+      body="Moves will fail until you top it up."
+      placement="top"
+      action={
+        <button className="btn btn-primary btn-sm" onClick={onOpen}>
+          Top up
+        </button>
+      }
+    />
   );
 }

@@ -1,6 +1,7 @@
 import { Contract, Signer } from "ethers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BattleEvent } from "./BattleEvent";
+import { Notice } from "./Notice";
 import { CELLS, area, cellName, encryptCells, errorMessage, hasBit, maskCells } from "./chain";
 import {
   IconBack,
@@ -465,12 +466,7 @@ export function GameView({ contract, signer, account, otherSeat, id, onExit }: P
       {!finished && game.status !== STATUS.Waiting && (
         <div className="dock" style={{ marginLeft: -logW / 2, width: `min(1060px, calc(100vw - ${32 + logW}px))` }}>
           {hoverCard}
-          {notice && (
-            <div className="toast toast-error" onClick={() => setNotice(null)}>
-              <span>{notice}</span>
-              <IconClose size={14} />
-            </div>
-          )}
+          {notice && <Notice message={notice} onClose={() => setNotice(null)} />}
           <div className={`dock-bar panel ${phase ? "dock-locked" : ""}`}>
             <div className="reactor" title="Reactor energy: +2 every turn, max 5">
               <div className="reactor-head">

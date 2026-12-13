@@ -2,6 +2,7 @@ import { JsonRpcSigner } from "ethers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CONTRACT_ADDRESS, connectWallet, encryptCells, errorMessage, gameContract, getFhe } from "./chain";
 import { GameView } from "./GameView";
+import { Notice } from "./Notice";
 import { IconBolt, IconBot, IconClose, IconLink, IconLock, IconPlay, IconSwords, IconTrophy } from "./icons";
 import { GlyphDive, GlyphEnergy, GlyphSetup, GlyphSonar, GlyphTorpedo, GlyphVictory } from "./RuleGlyphs";
 import { LogoMark, Wordmark } from "./Logo";
@@ -244,13 +245,10 @@ export default function App() {
         )}
         {needsFunds && kind !== "lobby" && kind !== "intro" && <LowFundsBanner onOpen={() => setWalletOpen(true)} />}
 
-        {error && (
-          <div className="toast toast-error toast-top" onClick={() => setError(null)}>
-            <span>{error}</span>
-            <IconClose size={16} />
-          </div>
+        {error && <Notice message={error} placement="top" onClose={() => setError(null)} />}
+        {!CONTRACT_ADDRESS && (
+          <Notice kind="error" label="Not configured" body="No contract address. Deploy the contract, then run npm run sync." placement="top" />
         )}
-        {!CONTRACT_ADDRESS && <div className="toast toast-error toast-top">Contract address not configured (run deploy, then npm run sync).</div>}
 
         {kind === "intro" && (
           <>

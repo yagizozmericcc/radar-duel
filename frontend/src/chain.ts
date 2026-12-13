@@ -59,10 +59,53 @@ export async function prepareTx(provider: Provider, from: string, tx: Transactio
   return out;
 }
 
+/** EIP-1193 4100: the wallet has not authorized this site for the account or, in MetaMask's per-site permissions, the chain. */
+function isUnauthorized(e: unknown, depth = 0): boolean {
+  if (!e || typeof e !== "object" || depth > 6) return false;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const o = e as any;
+  if (o.code === 4100 || (typeof o.message === "string" && /not been authorized/i.test(o.message))) return true;
+  return ["error", "data", "originalError", "info", "cause"].some((k) => isUnauthorized(o[k], depth + 1));
+}
+
+/**
+ * Runs a wallet request; if the wallet says this site is not authorized (for example the user moved
+ * the wallet to Amoy by hand, so the site never got permission for that chain), asks for the
+ * permission again, switches the wallet to the game's network, and retries once.
+ */
+async function withWalletAuth<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!isUnauthorized(e)) throw e;
+  }
+  try {
+    await window.ethereum.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+  } catch {
+    // older wallets: eth_requestAccounts below covers them
+  }
+  try {
+    await switchWalletChain();
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+  } catch {
+    // reported below if the retry still fails
+  }
+  try {
+    return await run();
+  } catch (e) {
+    throw isUnauthorized(e) ? new Error("WalletNotAuthorized") : e;
+  }
+}
+
 /** Browser-wallet signer that hands the wallet our padded gas and faster fee as its suggestion. */
 class FastBrowserSigner extends JsonRpcSigner {
   override async sendUncheckedTransaction(tx: TransactionRequest): Promise<string> {
-    return super.sendUncheckedTransaction(await prepareTx(readProvider(), this.address, tx));
+    const prepared = await prepareTx(readProvider(), this.address, tx);
+    return withWalletAuth(() => super.sendUncheckedTransaction(prepared));
+  }
+
+  override signTypedData(...args: Parameters<JsonRpcSigner["signTypedData"]>): Promise<string> {
+    return withWalletAuth(() => super.signTypedData(...args));
   }
 
   /** The wallet signs and broadcasts; waiting for the transaction and its receipt uses public RPC. */
@@ -306,8 +349,9 @@ export function errorMessage(e: unknown): string {
   const name = err?.revert?.name || err?.info?.error?.data?.message;
   if (name) return name;
   if (err?.code === "ACTION_REJECTED" || err?.code === 4001 || err?.error?.code === 4001) return "Transaction rejected in wallet.";
+  if (isUnauthorized(err)) return "WalletNotAuthorized";
   const top: string = err?.shortMessage || err?.reason || err?.message || String(e);
   if (!VAGUE.test(top)) return top;
   const inner = innerMessage(err);
-  return inner ? `${inner} (${top})` : top;
+  return inner ?? top;
 }

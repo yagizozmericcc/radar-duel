@@ -49,6 +49,12 @@ export function describe(message: string): Described {
       body: `Your wallet has ${Number(have).toFixed(3)} ${NET.currency}, not enough to load ${want} plus the fee. Pick a smaller amount, or get free test ${NET.currency} from ${NET.faucet.replace(/^https:\/\//, "")}.`,
     };
   }
+  if (m === "WalletNotAuthorized")
+    return {
+      kind: "warn",
+      label: "Wallet permission needed",
+      body: `Your wallet hasn't allowed this site to use your account on ${NET.name}. Open the wallet, connect this site to your account and to ${NET.name}, then try again.`,
+    };
   if (m === "WalletRpcDown")
     return {
       kind: "warn",
@@ -59,6 +65,8 @@ export function describe(message: string): Described {
     return { kind: "retry", label: "Network hiccup", body: `${NET.short} or the Zama relayer did not answer. Try again in a moment.`, detail: m };
   if (/out of gas|execution reverted|CALL_EXCEPTION/i.test(m))
     return { kind: "error", label: "Transaction failed", body: "The network rejected this move. Your energy was not spent.", detail: m };
+  if (/nonce|underpriced|replacement|fee cap|gas price/i.test(m))
+    return { kind: "retry", label: "Wallet error", body: "Your wallet could not send this transaction. Try again in a moment.", detail: m };
   return { kind: "error", label: "Something went wrong", body: m };
 }
 
